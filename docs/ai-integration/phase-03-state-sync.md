@@ -130,6 +130,13 @@ From `backend/`, run `python -m uvicorn mobimind.main:app --app-dir src --host 1
 
 ## Verification and limitations
 
-Focused frontend tests cover serialization, finite-number validation, interval bounds, publication acknowledgements, network failure, and retry. Backend tests cover valid and malformed requests, optional held-object values, robot/schema validation, duplicate/out-of-order updates, stale/disconnected reporting, session reconnection, and the health endpoint. Existing robot unit tests remain unchanged and are run as regression coverage.
+Validation:
+
+- From `frontend/`, `npm run lint` — passed; the repository's lint script runs `tsc --noEmit`.
+- From `frontend/`, `npm run build` — passed. Vite still reports the `__dirname` config-loader warning and a large minified chunk warning (942.09 kB).
+- From `frontend/`, `.\node_modules\.bin\tsx.cmd --test` with all `src/**/*.test.ts` files — 28 passed, zero failed, including the existing robot simulation tests.
+- From `backend/`, `python -m pytest` — six passed. Tests cover valid state reception/query, optional held-object values, invalid fields and schema, ID/version checks, duplicate/out-of-order messages, stale/disconnected state, reconnect, timestamp age, and health.
+
+The Pylance syntax-check service timed out during validation; the backend files were nevertheless imported and executed by the passing pytest run. Dependencies were already available in the environment, so no install was run.
 
 This is a local in-memory monitoring receiver, not durable storage or a production service. State is lost on backend restart; no authentication or TLS is configured; no camera image is transported; and there is no inbound command API, task control, or hardware telemetry. Those are outside Phase 3.
