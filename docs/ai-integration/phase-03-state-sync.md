@@ -137,6 +137,8 @@ Validation:
 - From `frontend/`, `.\node_modules\.bin\tsx.cmd --test` with all `src/**/*.test.ts` files — 28 passed, zero failed, including the existing robot simulation tests.
 - From `backend/`, `python -m pytest` — six passed. Tests cover valid state reception/query, optional held-object values, invalid fields and schema, ID/version checks, duplicate/out-of-order messages, stale/disconnected state, reconnect, timestamp age, and health.
 
+The cross-language smoke check serialized the initialized TypeScript simulation and posted its live 16-object state through FastAPI; POST returned 202 and GET returned `connected`.
+
 The Pylance syntax-check service timed out during validation; the backend files were nevertheless imported and executed by the passing pytest run. Dependencies were already available in the environment, so no install was run.
 
 This is a local in-memory monitoring receiver, not durable storage or a production service. State is lost on backend restart; no authentication or TLS is configured; no camera image is transported; and there is no inbound command API, task control, or hardware telemetry. Those are outside Phase 3.

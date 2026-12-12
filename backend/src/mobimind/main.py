@@ -5,8 +5,10 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from mobimind.api.routes.control import router as control_router
 from mobimind.api.routes.robot_state import router as robot_state_router
 from mobimind.schemas.robot import DEFAULT_ROBOT_ID
+from mobimind.services.execution.command_gateway import CommandGateway
 from mobimind.services.robot_state.state_manager import RobotStateManager
 
 
@@ -17,6 +19,7 @@ def create_app(state_manager: RobotStateManager | None = None) -> FastAPI:
         robot_id=robot_id,
         stale_after_seconds=stale_after_seconds,
     )
+    command_gateway = CommandGateway(manager.robot_id, manager)
 
     app = FastAPI(title="MobiMind Robot State API", version="1.0.0")
     origins = [
@@ -35,7 +38,9 @@ def create_app(state_manager: RobotStateManager | None = None) -> FastAPI:
         allow_headers=["Content-Type"],
     )
     app.state.robot_state_manager = manager
+    app.state.command_gateway = command_gateway
     app.include_router(robot_state_router)
+    app.include_router(control_router)
 
     @app.get("/healthz")
     def health() -> dict[str, str]:
