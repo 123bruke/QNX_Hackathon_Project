@@ -19,6 +19,7 @@ interface RemoteControllerProps {
   mapCanvasRef: RefObject<HTMLCanvasElement | null>;
   onWheelDrive: (dir: -1 | 0 | 1) => void;
   onSteer: (dir: -1 | 0 | 1) => void;
+  onStop: () => void;
   onSelectJoint: (joint: JointId) => void;
   onStartHold: (action: HoldAction) => void;
   onEndHold: () => void;
@@ -98,6 +99,7 @@ export function RemoteController({
   mapCanvasRef,
   onWheelDrive,
   onSteer,
+  onStop,
   onSelectJoint,
   onStartHold,
   onEndHold,
@@ -240,10 +242,7 @@ export function RemoteController({
               <button
                 type="button"
                 aria-label="Stop robot and center steering"
-                onClick={() => {
-                  onWheelDrive(0);
-                  onSteer(0);
-                }}
+                onClick={onStop}
                 className="w-6.5 h-6.5 rounded-full bg-[#17191e] border border-[#353a44] text-[#c7cdd6] hover:bg-[#22262e] active:scale-95 flex items-center justify-center shadow-[0_2px_4px_rgba(0,0,0,0.65)]"
               >
                 <PadIcon kind="stop" />

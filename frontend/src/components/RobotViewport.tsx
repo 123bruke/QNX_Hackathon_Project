@@ -1469,19 +1469,15 @@ export function RobotViewport() {
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+        if (!keysRef.current.has(e.code)) requestManualTakeover();
         keysRef.current.add(e.code);
         if (stateRef.current.autoChargeActive) {
           updateMotionState((prev) => ({ ...prev, autoChargeActive: false }));
         }
         wakeUp();
       } else if (e.code === 'Space') {
-        updateMotionState((prev) => ({
-          ...prev,
-          wheelDrive: 0,
-          steerTarget: 0,
-          autoChargeActive: false,
-        }));
-        wakeUp();
+        e.preventDefault();
+        handleEmergencyStop();
       } else if (e.code === 'KeyH' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         updateMotionState((prev) => ({
           ...prev,
@@ -1515,7 +1511,21 @@ export function RobotViewport() {
       disposed = true;
       running = false;
       window.clearInterval(stateSyncTimer);
+      commandGateway.stop();
+      commandGatewayRef.current = null;
+      const activeCommand = activeCommandRef.current;
+      if (activeCommand?.timer !== null && activeCommand?.timer !== undefined) {
+        window.clearTimeout(activeCommand.timer);
+      }
+      if (activeCommand) {
+        activeCommandRef.current = null;
+        activeCommand.complete({
+          status: 'CANCELLED',
+          detail: 'Simulation viewport was unmounted',
+        });
+      }
       statePublisher.stop();
+      wakeupRef.current = null;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
@@ -1531,10 +1541,11 @@ export function RobotViewport() {
         container.removeChild(renderer.domElement);
       }
     };
-  }, [updateMotionState]);
+  }, [handleEmergencyStop, requestManualTakeover, stopLocalMotion, updateMotionState]);
 
   const handleWheelDrive = useCallback(
     (dir: -1 | 0 | 1) => {
+      requestManualTakeover();
       updateMotionState((prev) => ({
         ...prev,
         wheelDrive: dir,
@@ -1542,11 +1553,12 @@ export function RobotViewport() {
       }));
       wakeupRef.current?.();
     },
-    [updateMotionState],
+    [requestManualTakeover, updateMotionState],
   );
 
   const handleSteer = useCallback(
     (dir: -1 | 0 | 1) => {
+      requestManualTakeover();
       updateMotionState((prev) => ({
         ...prev,
         steerTarget: stepSteerTarget(prev.steerTarget, dir),
@@ -1554,7 +1566,7 @@ export function RobotViewport() {
       }));
       wakeupRef.current?.();
     },
-    [updateMotionState],
+    [requestManualTakeover, updateMotionState],
   );
 
   const handleSelectJoint = useCallback(
@@ -1567,6 +1579,7 @@ export function RobotViewport() {
   const handleStartHold = useCallback(
     (action: HoldAction) => {
       if (action.type === 'joint' && action.joint) {
+        requestManualTakeover();
         const step = JOINT_LIMITS[action.joint].step * action.dir;
         updateMotionState((prev) => {
           if (prev.batteryPercent <= 0.01 && !prev.isCharging) {
@@ -1600,7 +1613,7 @@ export function RobotViewport() {
       holdRef.current = action;
       wakeupRef.current?.();
     },
-    [updateMotionState],
+    [requestManualTakeover, updateMotionState],
   );
 
   const handleEndHold = useCallback(() => {
@@ -1676,6 +1689,7 @@ export function RobotViewport() {
   }, [updateMotionState]);
 
   const handleToggleAutoCharge = useCallback(() => {
+    requestManualTakeover();
     updateMotionState((prev) => {
       const nextAuto = !prev.autoChargeActive;
       if (nextAuto) {
@@ -1689,9 +1703,10 @@ export function RobotViewport() {
       };
     });
     wakeupRef.current?.();
-  }, [updateMotionState]);
+  }, [requestManualTakeover, updateMotionState]);
 
   const handleResetHome = useCallback(() => {
+    requestManualTakeover();
     holdRef.current = null;
     resetSignalRef.current = true;
     updateMotionState((prev) => ({
@@ -1709,7 +1724,7 @@ export function RobotViewport() {
       joints: { ...HOME_JOINTS },
     }));
     wakeupRef.current?.();
-  }, [updateMotionState]);
+  }, [requestManualTakeover, updateMotionState]);
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#dce2e8]">
@@ -1723,6 +1738,7 @@ export function RobotViewport() {
         aria-live="polite"
         data-testid="backend-sync-status"
         data-status={backendSyncStatus.status}
+        data-control-mode={controlMode}
         title={backendSyncStatus.detail}
         className={`fixed right-3 top-3 z-30 rounded border px-2 py-1 font-mono text-[9px] tracking-wider shadow ${
           backendSyncStatus.status === 'connected'
@@ -1732,7 +1748,8 @@ export function RobotViewport() {
               : 'border-slate-400/40 bg-[#101216]/90 text-slate-300'
         }`}
       >
-        STATE SYNC: {backendSyncStatus.status.toUpperCase()}
+        STATE SYNC: {backendSyncStatus.status.toUpperCase()} | CONTROL:{' '}
+        {controlMode}
       </div>
       <RemoteController
         state={motionState}
@@ -1740,6 +1757,7 @@ export function RobotViewport() {
         mapCanvasRef={mapCanvasRef}
         onWheelDrive={handleWheelDrive}
         onSteer={handleSteer}
+        onStop={handleEmergencyStop}
         onSelectJoint={handleSelectJoint}
         onStartHold={handleStartHold}
         onEndHold={handleEndHold}
