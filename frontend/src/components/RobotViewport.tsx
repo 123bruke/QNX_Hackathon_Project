@@ -450,8 +450,7 @@ export function RobotViewport() {
           wakeupRef.current?.();
           complete({ status: 'COMPLETED', detail: 'Command duration elapsed' });
         };
-        const durationMs = command.kind === 'stop' ? 0 : command.durationMs;
-        const timer = window.setTimeout(expireCommand, durationMs);
+        const timer = window.setTimeout(expireCommand, command.durationMs);
         activeCommandRef.current = {
           commandId: command.commandId,
           timer,
