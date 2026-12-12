@@ -106,11 +106,20 @@ export function validateControlStatus(
     status.robotId !== expectedRobotId ||
     !CONTROL_MODES.includes(status.mode as ControlMode) ||
     typeof status.stateFresh !== 'boolean' ||
-    (status.ownerId !== null && typeof status.ownerId !== 'string')
+    (status.ownerId !== null && typeof status.ownerId !== 'string') ||
+    (status.reason !== null && typeof status.reason !== 'string') ||
+    (status.activeCommandId !== null && typeof status.activeCommandId !== 'string')
   ) {
     throw new Error('Backend returned an invalid control status');
   }
-  return status as unknown as ControlStatus;
+  return {
+    robotId: expectedRobotId,
+    mode: status.mode as ControlMode,
+    ownerId: status.ownerId as string | null,
+    stateFresh: status.stateFresh,
+    reason: status.reason as string | null,
+    activeCommandId: status.activeCommandId as string | null,
+  };
 }
 
 export function validateRobotCommand(
@@ -130,8 +139,9 @@ export function validateRobotCommand(
     command.taskId.length === 0 ||
     typeof command.ownerId !== 'string' ||
     command.ownerId.length === 0 ||
+    typeof command.sequenceNumber !== 'number' ||
     !Number.isSafeInteger(command.sequenceNumber) ||
-    (command.sequenceNumber as number) < 1 ||
+    command.sequenceNumber < 1 ||
     typeof command.timestamp !== 'string' ||
     typeof command.expiresAt !== 'string'
   ) {
@@ -155,7 +165,8 @@ export function validateRobotCommand(
   switch (command.kind) {
     case 'drive':
       if (
-        ![-1, 0, 1].includes(command.driveInput as number) ||
+        typeof command.driveInput !== 'number' ||
+        ![-1, 0, 1].includes(command.driveInput) ||
         !isDuration(command.durationMs, 2000)
       ) {
         throw new Error('Drive command exceeds supported input or duration limits');

@@ -97,6 +97,7 @@ export function RobotViewport() {
   const [controlMode, setControlMode] = useState<ControlMode>('MANUAL');
   const stateRef = useRef<RobotMotionState>(motionState);
   const controlModeRef = useRef<ControlMode>('MANUAL');
+  const pendingControlModeRef = useRef<ControlMode | null>(null);
   const backendStateFreshRef = useRef(false);
   const currentJointsRef = useRef({ ...HOME_JOINTS });
   const commandGatewayRef = useRef<RobotCommandGatewayClient | null>(null);
@@ -154,6 +155,7 @@ export function RobotViewport() {
   );
 
   const requestManualTakeover = useCallback(() => {
+    pendingControlModeRef.current = 'MANUAL';
     if (controlModeRef.current !== 'MANUAL') {
       stopLocalMotion('MANUAL', 'Manual controls took ownership');
     }
@@ -169,6 +171,7 @@ export function RobotViewport() {
   }, [stopLocalMotion]);
 
   const handleEmergencyStop = useCallback(() => {
+    pendingControlModeRef.current = 'STOPPED';
     stopLocalMotion('STOPPED', 'Emergency stop activated');
     const client = commandGatewayRef.current;
     if (client) {
@@ -371,6 +374,11 @@ export function RobotViewport() {
       robotId,
       isRobotStateFresh: () => backendStateFreshRef.current,
       onControlStatus: (status: ControlStatus) => {
+        const pendingMode = pendingControlModeRef.current;
+        if (pendingMode !== null) {
+          if (status.mode !== pendingMode) return;
+          pendingControlModeRef.current = null;
+        }
         if (!status.stateFresh) backendStateFreshRef.current = false;
         if (
           status.mode === 'AUTONOMOUS' &&
