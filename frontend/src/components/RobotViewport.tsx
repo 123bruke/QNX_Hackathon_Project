@@ -7,8 +7,15 @@ import {
   clampRobotStateUpdateInterval,
   serializeRobotState,
 } from '../contracts/robotState';
+import type {
+  CommandExecutionResult,
+  ControlMode,
+  ControlStatus,
+  RobotCommand,
+} from '../contracts/robotCommand';
 import type { RobotStateSyncStatus } from '../services/robotStateSync';
 import { RobotStatePublisher } from '../services/robotStateSync';
+import { RobotCommandGatewayClient } from '../services/robotCommandGateway';
 import { resolveArmJointsWithCollision } from '../robot/armCollision';
 import {
   CameraFeedId,
@@ -87,7 +94,17 @@ export function RobotViewport() {
   );
   const [backendSyncStatus, setBackendSyncStatus] =
     useState<RobotStateSyncStatus>({ status: 'connecting' });
+  const [controlMode, setControlMode] = useState<ControlMode>('MANUAL');
   const stateRef = useRef<RobotMotionState>(motionState);
+  const controlModeRef = useRef<ControlMode>('MANUAL');
+  const backendStateFreshRef = useRef(false);
+  const currentJointsRef = useRef({ ...HOME_JOINTS });
+  const commandGatewayRef = useRef<RobotCommandGatewayClient | null>(null);
+  const activeCommandRef = useRef<{
+    commandId: string;
+    timer: number | null;
+    complete: (result: CommandExecutionResult) => void;
+  } | null>(null);
 
   const updateMotionState = useCallback(
     (updater: (prev: RobotMotionState) => RobotMotionState) => {
@@ -107,6 +124,62 @@ export function RobotViewport() {
 
   // Track WASD / Arrow keyboard drive inputs cleanly without stealing OrbitControls
   const keysRef = useRef<Set<string>>(new Set());
+
+  const stopLocalMotion = useCallback(
+    (mode: ControlMode, detail: string, cancelActiveCommand = true) => {
+      controlModeRef.current = mode;
+      setControlMode((current) => (current === mode ? current : mode));
+      keysRef.current.clear();
+      holdRef.current = null;
+      const activeCommand = activeCommandRef.current;
+      if (activeCommand) {
+        if (activeCommand.timer !== null) {
+          window.clearTimeout(activeCommand.timer);
+        }
+        activeCommandRef.current = null;
+        if (cancelActiveCommand) {
+          activeCommand.complete({ status: 'CANCELLED', detail });
+        }
+      }
+      updateMotionState((prev) => ({
+        ...prev,
+        wheelDrive: 0,
+        steerTarget: 0,
+        autoChargeActive: false,
+        joints: { ...currentJointsRef.current },
+      }));
+      wakeupRef.current?.();
+    },
+    [updateMotionState],
+  );
+
+  const requestManualTakeover = useCallback(() => {
+    if (controlModeRef.current !== 'MANUAL') {
+      stopLocalMotion('MANUAL', 'Manual controls took ownership');
+    }
+    const client = commandGatewayRef.current;
+    if (client) {
+      void client.requestManualTakeover().catch((error: unknown) => {
+        setBackendSyncStatus({
+          status: 'disconnected',
+          detail: error instanceof Error ? error.message : 'Manual takeover failed',
+        });
+      });
+    }
+  }, [stopLocalMotion]);
+
+  const handleEmergencyStop = useCallback(() => {
+    stopLocalMotion('STOPPED', 'Emergency stop activated');
+    const client = commandGatewayRef.current;
+    if (client) {
+      void client.submitStop().catch((error: unknown) => {
+        setBackendSyncStatus({
+          status: 'disconnected',
+          detail: error instanceof Error ? error.message : 'Stop command was not delivered',
+        });
+      });
+    }
+  }, [stopLocalMotion]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -249,6 +322,7 @@ export function RobotViewport() {
     let currentDriveInput: -1 | 0 | 1 = 0;
     let currentSpeedMps = 0;
     const currentJoints = { ...HOME_JOINTS };
+    currentJointsRef.current = currentJoints;
     const trail: TrailPoint[] = [{ x: robotPose.x, z: robotPose.z }];
     const slamPoints: LidarHitPoint[] = [];
     const maxSlamPoints = 960;
@@ -275,13 +349,144 @@ export function RobotViewport() {
         import.meta.env.VITE_MOBIMIND_STATE_SYNC_INTERVAL_MS,
       ),
       onStatus: (status) => {
+        backendStateFreshRef.current = status.status === 'connected';
         setBackendSyncStatus((current) =>
           current.status === status.status && current.detail === status.detail
             ? current
             : status,
         );
+        if (
+          status.status !== 'connected' &&
+          controlModeRef.current === 'AUTONOMOUS'
+        ) {
+          stopLocalMotion(
+            'FAULT',
+            status.detail ?? 'Robot state synchronization was lost',
+          );
+        }
       },
     });
+    const commandGateway = new RobotCommandGatewayClient({
+      apiBaseUrl,
+      robotId,
+      isRobotStateFresh: () => backendStateFreshRef.current,
+      onControlStatus: (status: ControlStatus) => {
+        if (!status.stateFresh) backendStateFreshRef.current = false;
+        if (
+          status.mode === 'AUTONOMOUS' &&
+          (!status.stateFresh || !backendStateFreshRef.current)
+        ) {
+          stopLocalMotion(
+            'FAULT',
+            status.reason ?? 'Autonomous control requires fresh robot state',
+          );
+          return;
+        }
+        if (status.mode !== controlModeRef.current) {
+          if (status.mode === 'AUTONOMOUS') {
+            stopLocalMotion(
+              'AUTONOMOUS',
+              'Autonomous control acquired robot ownership',
+              false,
+            );
+          } else {
+            stopLocalMotion(
+              status.mode,
+              status.reason ?? 'Backend control mode changed',
+            );
+          }
+        }
+      },
+      onCommand: (command: RobotCommand, complete) => {
+        if (command.kind === 'stop') {
+          stopLocalMotion('STOPPED', command.reason, false);
+          complete({ status: 'COMPLETED', detail: command.reason });
+          return;
+        }
+        if (
+          controlModeRef.current !== 'AUTONOMOUS' ||
+          !backendStateFreshRef.current
+        ) {
+          complete({
+            status: 'REJECTED',
+            detail: 'Autonomous execution requires fresh state and control ownership',
+          });
+          return;
+        }
+        if (
+          stateRef.current.batteryPercent <= 0.01 &&
+          !stateRef.current.isCharging &&
+          command.kind !== 'steer'
+        ) {
+          complete({
+            status: 'REJECTED',
+            detail: 'Movement and manipulation are disabled while the battery is depleted',
+          });
+          return;
+        }
+
+        const expireCommand = () => {
+          const active = activeCommandRef.current;
+          if (!active || active.commandId !== command.commandId) return;
+          activeCommandRef.current = null;
+          updateMotionState((prev) => ({
+            ...prev,
+            wheelDrive: command.kind === 'drive' ? 0 : prev.wheelDrive,
+            steerTarget: command.kind === 'steer' ? 0 : prev.steerTarget,
+            autoChargeActive: false,
+            joints:
+              command.kind === 'arm_joints' || command.kind === 'gripper'
+                ? { ...currentJointsRef.current }
+                : prev.joints,
+          }));
+          wakeupRef.current?.();
+          complete({ status: 'COMPLETED', detail: 'Command duration elapsed' });
+        };
+        const durationMs = command.kind === 'stop' ? 0 : command.durationMs;
+        const timer = window.setTimeout(expireCommand, durationMs);
+        activeCommandRef.current = {
+          commandId: command.commandId,
+          timer,
+          complete,
+        };
+        updateMotionState((prev) => {
+          switch (command.kind) {
+            case 'drive':
+              return {
+                ...prev,
+                wheelDrive: command.driveInput,
+                autoChargeActive: false,
+              };
+            case 'steer':
+              return {
+                ...prev,
+                steerTarget: command.steeringAngleRad,
+                autoChargeActive: false,
+              };
+            case 'arm_joints':
+              return {
+                ...prev,
+                joints: { ...prev.joints, ...command.jointTargets },
+                autoChargeActive: false,
+              };
+            case 'gripper':
+              return {
+                ...prev,
+                joints: { ...prev.joints, G: command.openingRatio },
+                autoChargeActive: false,
+              };
+          }
+        });
+        wakeupRef.current?.();
+      },
+      onUnavailable: (error) => {
+        setBackendSyncStatus({ status: 'disconnected', detail: error.message });
+        if (controlModeRef.current === 'AUTONOMOUS') {
+          stopLocalMotion('FAULT', error.message);
+        }
+      },
+    });
+    commandGatewayRef.current = commandGateway;
     const publishCurrentState = () => {
       try {
         void statePublisher.publish(
@@ -315,6 +520,7 @@ export function RobotViewport() {
       publishCurrentState,
       statePublisher.updateIntervalMs,
     );
+    commandGateway.start();
 
     const computeLiveLidarSweep = () => {
       liveScan.length = 0;
