@@ -1,0 +1,6 @@
+{
+  "name": "UGV Manipulator 3D",
+  "description": "Interactive 3D CAD viewer for a four-wheeled mobile manipulator robot.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
