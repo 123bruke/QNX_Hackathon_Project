@@ -71,10 +71,15 @@ import {
   stepVehicleMotionWithCollision,
 } from '../warehouse/navigation';
 import { HoldAction, RemoteController } from './RemoteController';
+import { TaskInput } from './TaskInput';
 
 const MAP_ORTHO_HALF_H = 1.85; // Tighter high-top framing for high-accuracy LiDAR & object visibility
 const LIVE_LIDAR_RAYS = 72;
 const LIDAR_MAX_RANGE = 11.0;
+const MOBIMIND_API_BASE_URL =
+  import.meta.env.VITE_MOBIMIND_API_URL?.trim() || 'http://127.0.0.1:8000';
+const MOBIMIND_ROBOT_ID =
+  import.meta.env.VITE_MOBIMIND_ROBOT_ID?.trim() || DEFAULT_ROBOT_ID;
 
 const _pinchWorld = new THREE.Vector3();
 
@@ -359,13 +364,9 @@ export function RobotViewport() {
     let balls = generateRandomFloorBalls(staticObstacles, FLOOR_HOLES);
     warehouse.syncBalls(balls);
 
-    const apiBaseUrl =
-      import.meta.env.VITE_MOBIMIND_API_URL?.trim() || 'http://127.0.0.1:8000';
-    const robotId =
-      import.meta.env.VITE_MOBIMIND_ROBOT_ID?.trim() || DEFAULT_ROBOT_ID;
     const statePublisher = new RobotStatePublisher({
-      apiBaseUrl,
-      robotId,
+      apiBaseUrl: MOBIMIND_API_BASE_URL,
+      robotId: MOBIMIND_ROBOT_ID,
       updateIntervalMs: clampRobotStateUpdateInterval(
         import.meta.env.VITE_MOBIMIND_STATE_SYNC_INTERVAL_MS,
       ),
@@ -388,8 +389,8 @@ export function RobotViewport() {
       },
     });
     const commandGateway = new RobotCommandGatewayClient({
-      apiBaseUrl,
-      robotId,
+      apiBaseUrl: MOBIMIND_API_BASE_URL,
+      robotId: MOBIMIND_ROBOT_ID,
       isRobotStateFresh: () => backendStateFreshRef.current,
       onControlStatus: (status: ControlStatus) => {
         const pendingMode = pendingControlModeRef.current;
@@ -1760,6 +1761,10 @@ export function RobotViewport() {
         ref={mountRef}
         data-testid="robot-viewport"
         className="w-full h-full overflow-hidden select-none"
+      />
+      <TaskInput
+        apiBaseUrl={MOBIMIND_API_BASE_URL}
+        robotId={MOBIMIND_ROBOT_ID}
       />
       <div
         role="status"
