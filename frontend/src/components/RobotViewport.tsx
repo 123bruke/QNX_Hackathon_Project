@@ -2,6 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import {
+  DEFAULT_ROBOT_ID,
+  clampRobotStateUpdateInterval,
+  serializeRobotState,
+} from '../contracts/robotState';
+import type { RobotStateSyncStatus } from '../services/robotStateSync';
+import { RobotStatePublisher } from '../services/robotStateSync';
 import { resolveArmJointsWithCollision } from '../robot/armCollision';
 import {
   CameraFeedId,
@@ -78,6 +85,8 @@ export function RobotViewport() {
   const [motionState, setMotionState] = useState<RobotMotionState>(
     createInitialMotionState,
   );
+  const [backendSyncStatus, setBackendSyncStatus] =
+    useState<RobotStateSyncStatus>({ status: 'connecting' });
   const stateRef = useRef<RobotMotionState>(motionState);
 
   const updateMotionState = useCallback(
@@ -237,6 +246,8 @@ export function RobotViewport() {
     // SLAM Virtual Map, Dashed Floor Trail, 10 Balls, 6 Movable Boxes & Autonomous Charge State
     let lidarAngle = 0;
     let currentSteer = 0;
+    let currentDriveInput: -1 | 0 | 1 = 0;
+    let currentSpeedMps = 0;
     const currentJoints = { ...HOME_JOINTS };
     const trail: TrailPoint[] = [{ x: robotPose.x, z: robotPose.z }];
     const slamPoints: LidarHitPoint[] = [];
@@ -252,6 +263,58 @@ export function RobotViewport() {
     warehouse.syncBoxes(boxes);
     let balls = generateRandomFloorBalls(staticObstacles, FLOOR_HOLES);
     warehouse.syncBalls(balls);
+
+    const apiBaseUrl =
+      import.meta.env.VITE_MOBIMIND_API_URL?.trim() || 'http://127.0.0.1:8000';
+    const robotId =
+      import.meta.env.VITE_MOBIMIND_ROBOT_ID?.trim() || DEFAULT_ROBOT_ID;
+    const statePublisher = new RobotStatePublisher({
+      apiBaseUrl,
+      robotId,
+      updateIntervalMs: clampRobotStateUpdateInterval(
+        import.meta.env.VITE_MOBIMIND_STATE_SYNC_INTERVAL_MS,
+      ),
+      onStatus: (status) => {
+        setBackendSyncStatus((current) =>
+          current.status === status.status && current.detail === status.detail
+            ? current
+            : status,
+        );
+      },
+    });
+    const publishCurrentState = () => {
+      try {
+        void statePublisher.publish(
+          serializeRobotState({
+            robotPose,
+            currentSpeedMps,
+            driveInput: currentDriveInput,
+            currentSteeringAngleRad: currentSteer,
+            currentJoints,
+            targetJoints: stateRef.current.joints,
+            motionState: stateRef.current,
+            lidarMaxRangeM: LIDAR_MAX_RANGE,
+            lidarRayCount: LIVE_LIDAR_RAYS,
+            boxes,
+            balls,
+            obstacles: vehicleObstacles,
+          }),
+        );
+      } catch (error) {
+        setBackendSyncStatus({
+          status: 'error',
+          detail:
+            error instanceof Error
+              ? error.message
+              : 'Unable to serialize robot state',
+        });
+      }
+    };
+    publishCurrentState();
+    const stateSyncTimer = window.setInterval(
+      publishCurrentState,
+      statePublisher.updateIntervalMs,
+    );
 
     const computeLiveLidarSweep = () => {
       liveScan.length = 0;
@@ -798,6 +861,8 @@ export function RobotViewport() {
         resetSignalRef.current = false;
         robotPose = createInitialRobotPose();
         currentSteer = 0;
+        currentDriveInput = 0;
+        currentSpeedMps = 0;
         alertTimer = 0;
         autoWaypoints = [];
         autoWpIndex = 0;
@@ -957,6 +1022,7 @@ export function RobotViewport() {
         if (curDepleted) {
           driveCmd = 0;
         }
+        currentDriveInput = driveCmd;
 
         const steerDiff = steerGoal - currentSteer;
         if (Math.abs(steerDiff) > 0.001) {
@@ -994,6 +1060,12 @@ export function RobotViewport() {
             warehouse.updateDashedTrail(trail);
           }
         }
+        const traveledDistance = Math.hypot(
+          robotPose.x - prevX,
+          robotPose.z - prevZ,
+        );
+        currentSpeedMps =
+          driveCmd === 0 ? 0 : (Math.sign(driveCmd) * traveledDistance) / subDt;
 
         robot.group.position.set(robotPose.x, 0, robotPose.z);
         robot.group.rotation.y = robotPose.heading;
@@ -1236,6 +1308,8 @@ export function RobotViewport() {
     return () => {
       disposed = true;
       running = false;
+      window.clearInterval(stateSyncTimer);
+      statePublisher.stop();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       window.removeEventListener('resize', onResize);
@@ -1438,6 +1512,22 @@ export function RobotViewport() {
         data-testid="robot-viewport"
         className="w-full h-full overflow-hidden select-none"
       />
+      <div
+        role="status"
+        aria-live="polite"
+        data-testid="backend-sync-status"
+        data-status={backendSyncStatus.status}
+        title={backendSyncStatus.detail}
+        className={`fixed right-3 top-3 z-30 rounded border px-2 py-1 font-mono text-[9px] tracking-wider shadow ${
+          backendSyncStatus.status === 'connected'
+            ? 'border-emerald-500/50 bg-[#101216]/90 text-emerald-300'
+            : backendSyncStatus.status === 'error'
+              ? 'border-amber-500/50 bg-[#101216]/90 text-amber-300'
+              : 'border-slate-400/40 bg-[#101216]/90 text-slate-300'
+        }`}
+      >
+        STATE SYNC: {backendSyncStatus.status.toUpperCase()}
+      </div>
       <RemoteController
         state={motionState}
         miniCanvasRef={miniCanvasRef}
