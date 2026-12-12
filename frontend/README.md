@@ -1,20 +1,17 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# MobiRDT Frontend
 
-# Run and deploy your AI Studio app
+The frontend is a React and Three.js warehouse simulation for the MobiRDT mobile manipulator. For project details and the feature overview, see the [project README](../README.md).
 
-This contains everything you need to run your app locally.
+## Run locally
 
-View your app in AI Studio: https://ai.studio/apps/185ea83b-339e-4489-ae99-26489bc7564b
+```powershell
+npm install
+npm run dev
+```
 
-## Run Locally
+## Build and type-check
 
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+```powershell
+npm run lint
+npm run build
+```
