@@ -93,10 +93,29 @@ def make_client(clock: FakeClock | None = None) -> TestClient:
 
 def test_valid_update_is_received_and_query_returns_authoritative_snapshot() -> None:
     client = make_client()
+    message = valid_message(
+        timestamp=datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+    )
+    message["state"]["world"]["objects"] = [
+        {
+            "id": "mbox-1",
+            "kind": "box",
+            "position": {"x": -1.42, "y": 0.13, "z": 2.78},
+            "yawRad": 0.08,
+            "dimensionsM": {"width": 0.28, "height": 0.26, "depth": 0.28},
+            "held": True,
+            "tone": "light",
+        }
+    ]
+    message["state"]["gripper"] = {
+        "openingRatio": 0.65,
+        "heldObjectId": "mbox-1",
+        "heldObjectKind": "box",
+    }
 
     response = client.post(
         "/api/v1/robots/test-robot/state",
-        json=valid_message(timestamp=datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)),
+        json=message,
     )
 
     assert response.status_code == 202
@@ -106,7 +125,7 @@ def test_valid_update_is_received_and_query_returns_authoritative_snapshot() -> 
     body = state_response.json()
     assert body["status"] == "connected"
     assert body["message"]["state"]["pose"]["headingRad"] == 2.95
-    assert body["message"]["state"]["gripper"]["heldObjectId"] is None
+    assert body["message"]["state"]["gripper"]["heldObjectId"] == "mbox-1"
 
 
 def test_invalid_fields_and_unsupported_schema_are_rejected() -> None:
@@ -122,6 +141,22 @@ def test_invalid_fields_and_unsupported_schema_are_rejected() -> None:
     unsupported = valid_message(timestamp=datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc))
     unsupported["schemaVersion"] = "2.0"
     assert client.post("/api/v1/robots/test-robot/state", json=unsupported).status_code == 422
+
+    missing_held_object = valid_message(
+        timestamp=datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+    )
+    missing_held_object["state"]["gripper"] = {
+        "openingRatio": 0.4,
+        "heldObjectId": "unknown-object",
+        "heldObjectKind": "box",
+    }
+    assert (
+        client.post(
+            "/api/v1/robots/test-robot/state",
+            json=missing_held_object,
+        ).status_code
+        == 422
+    )
 
 
 def test_duplicate_and_out_of_order_sequences_are_rejected() -> None:
@@ -188,6 +223,13 @@ def test_old_timestamps_and_wrong_robot_ids_are_rejected() -> None:
         == 409
     )
     assert client.get("/api/v1/robots/different-robot/state").status_code == 404
+
+    future_timestamp = clock.now() + timedelta(seconds=6)
+    future = valid_message(timestamp=future_timestamp)
+    assert (
+        client.post("/api/v1/robots/test-robot/state", json=future).status_code
+        == 409
+    )
 
 
 def test_health_endpoint_reports_configured_robot() -> None:

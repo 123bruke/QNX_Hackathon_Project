@@ -1,7 +1,9 @@
+import { CAMERA_FEED_ORDER, JOINT_LIMITS } from '../robot/armControl';
 import type { ArmJointAngles, CameraFeedId, RobotMotionState } from '../robot/armControl';
 import type { MovableBoxState } from '../warehouse/boxesAndBin';
 import { BALL_RADIUS } from '../warehouse/ballsAndHoles';
 import type { BallState } from '../warehouse/ballsAndHoles';
+import { ROBOT_MAX_SPEED } from '../warehouse/navigation';
 import type { RobotPose as SimulationRobotPose } from '../warehouse/navigation';
 import type { ObstacleBox } from '../warehouse/facilityLayout';
 
@@ -250,18 +252,59 @@ export function validateStateUpdateMessage(message: StateUpdateMessage): void {
   if (!Number.isFinite(Date.parse(message.timestamp))) {
     throw new Error('Timestamp must be a valid ISO date-time');
   }
-  assertFiniteNumbers(message.state);
-  if (message.state.gripper.openingRatio < 0 || message.state.gripper.openingRatio > 1) {
+  const { state } = message;
+  assertFiniteNumbers(state);
+  if (Math.abs(state.vehicle.speedMps) > ROBOT_MAX_SPEED) {
+    throw new Error('Vehicle speed exceeds the simulation limit');
+  }
+  if (Math.abs(state.vehicle.steeringAngleRad) > 0.44) {
+    throw new Error('Steering angle exceeds the simulation limit');
+  }
+  for (const joint of ['J1', 'J2', 'J3', 'J4', 'J5'] as const) {
+    const position = state.arm.jointPositionsRad[joint];
+    const limits = JOINT_LIMITS[joint];
+    if (position < limits.min || position > limits.max) {
+      throw new Error(`${joint} joint position exceeds the simulation limits`);
+    }
+  }
+  if (state.gripper.openingRatio < 0 || state.gripper.openingRatio > 1) {
     throw new Error('Gripper opening ratio must be between 0 and 1');
   }
   if (
-    message.state.battery.percent < 0 ||
-    message.state.battery.percent > 100
+    state.battery.percent < 0 ||
+    state.battery.percent > 100
   ) {
     throw new Error('Battery percentage must be between 0 and 100');
   }
-  if (message.state.sensors.cameraFrameCaptureAvailable !== false) {
+  if (
+    state.battery.depleted !==
+    (state.battery.percent <= 0.01 && !state.battery.charging)
+  ) {
+    throw new Error('Battery depleted flag conflicts with charge telemetry');
+  }
+  if (!CAMERA_FEED_ORDER.includes(state.sensors.activeCameraFeed)) {
+    throw new Error('Active camera feed is not supported');
+  }
+  if (state.sensors.cameraFrameCaptureAvailable !== false) {
     throw new Error('Camera frame capture is not available in the simulation');
+  }
+
+  const objectIds = state.world.objects.map((object) => object.id);
+  if (new Set(objectIds).size !== objectIds.length) {
+    throw new Error('World object IDs must be unique');
+  }
+  const heldObjects = state.world.objects.filter((object) => object.held);
+  if (heldObjects.length > 1) {
+    throw new Error('The simulated gripper cannot hold multiple objects');
+  }
+  const heldObject = heldObjects[0];
+  if (
+    (state.gripper.heldObjectId === null) !==
+      (state.gripper.heldObjectKind === null) ||
+    (heldObject?.id ?? null) !== state.gripper.heldObjectId ||
+    (heldObject?.kind ?? null) !== state.gripper.heldObjectKind
+  ) {
+    throw new Error('Gripper-held object must match the world object state');
   }
 }
 

@@ -70,6 +70,13 @@ class BatteryState(ContractModel):
     remaining_runtime_sec: float = Field(ge=0)
     charge_remaining_sec: float = Field(ge=0)
 
+    @model_validator(mode="after")
+    def depleted_state_is_consistent(self) -> BatteryState:
+        expected_depleted = self.percent <= 0.01 and not self.charging
+        if self.depleted != expected_depleted:
+            raise ValueError("depleted battery state conflicts with charge telemetry")
+        return self
+
 
 CameraFeed = Literal[
     "front",
@@ -168,6 +175,30 @@ class RobotState(ContractModel):
     sensors: SensorState
     mode: RobotMode
     world: WorldState
+
+    @model_validator(mode="after")
+    def gripper_matches_held_world_object(self) -> RobotState:
+        object_ids = [world_object.id for world_object in self.world.objects]
+        if len(object_ids) != len(set(object_ids)):
+            raise ValueError("world object IDs must be unique")
+
+        held_objects = [
+            world_object for world_object in self.world.objects if world_object.held
+        ]
+        if len(held_objects) > 1:
+            raise ValueError("the simulated gripper cannot hold multiple objects")
+        if not held_objects:
+            if self.gripper.held_object_id is not None:
+                raise ValueError("gripper reports an object that is not held in world state")
+            return self
+
+        held_object = held_objects[0]
+        if (
+            self.gripper.held_object_id != held_object.id
+            or self.gripper.held_object_kind != held_object.kind
+        ):
+            raise ValueError("gripper-held object must match the world object state")
+        return self
 
 
 class StateUpdateMessage(ContractModel):
