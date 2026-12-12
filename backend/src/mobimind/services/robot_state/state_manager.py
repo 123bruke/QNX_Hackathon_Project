@@ -66,8 +66,8 @@ class RobotStateManager:
         ):
             raise RobotStateRejected("state update timestamp is too far in the future")
 
-        now_monotonic = self._monotonic_clock()
         with self._lock:
+            now_monotonic = self._monotonic_clock()
             stored = self._stored
             if stored is not None:
                 same_session = (

@@ -53,7 +53,9 @@ function isValidAcknowledgement(
   return (
     acknowledgement.accepted === true &&
     acknowledgement.robotId === robotId &&
-    acknowledgement.sequenceNumber === sequenceNumber
+    acknowledgement.sequenceNumber === sequenceNumber &&
+    typeof acknowledgement.receivedAt === 'string' &&
+    Number.isFinite(Date.parse(acknowledgement.receivedAt))
   );
 }
 
@@ -149,11 +151,17 @@ export class RobotStatePublisher {
       }
     } catch (error) {
       if (!this.stopped) {
+        const networkFailure =
+          error instanceof TypeError ||
+          (error instanceof Error && error.name === 'AbortError');
         const status =
-          error instanceof StateSyncHttpError &&
-          error.statusCode < 500
-            ? 'error'
-            : 'disconnected';
+          error instanceof StateSyncHttpError
+            ? error.statusCode >= 500
+              ? 'disconnected'
+              : 'error'
+            : networkFailure
+              ? 'disconnected'
+              : 'error';
         this.onStatus({ status, detail: errorDetail(error) });
       }
     } finally {

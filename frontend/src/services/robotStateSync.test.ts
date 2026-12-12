@@ -71,7 +71,7 @@ test('reports backend errors and retries with a later sequence after recovery', 
         sequenceNumber: number;
       };
       attempts.push(postedMessage.sequenceNumber);
-      if (shouldFail) throw new Error('connection refused');
+      if (shouldFail) throw new TypeError('connection refused');
       return new Response(
         JSON.stringify({
           accepted: true,
