@@ -8,6 +8,7 @@ import {
   serializeRobotState,
 } from '../contracts/robotState';
 import type {
+  CommandAcknowledgement,
   CommandExecutionResult,
   ControlMode,
   ControlStatus,
@@ -95,6 +96,7 @@ export function RobotViewport() {
   const [backendSyncStatus, setBackendSyncStatus] =
     useState<RobotStateSyncStatus>({ status: 'connecting' });
   const [controlMode, setControlMode] = useState<ControlMode>('MANUAL');
+  const [lastCommandStatus, setLastCommandStatus] = useState<string | null>(null);
   const stateRef = useRef<RobotMotionState>(motionState);
   const controlModeRef = useRef<ControlMode>('MANUAL');
   const pendingControlModeRef = useRef<ControlMode | null>(null);
@@ -128,11 +130,27 @@ export function RobotViewport() {
 
   const stopLocalMotion = useCallback(
     (mode: ControlMode, detail: string, cancelActiveCommand = true) => {
+      const activeCommand = activeCommandRef.current;
+      const currentMotion = stateRef.current;
+      const armSettled = (['J1', 'J2', 'J3', 'J4', 'J5', 'G'] as const).every(
+        (joint) =>
+          Math.abs(currentMotion.joints[joint] - currentJointsRef.current[joint]) <=
+          0.0008,
+      );
+      if (
+        controlModeRef.current === mode &&
+        activeCommand === null &&
+        currentMotion.wheelDrive === 0 &&
+        Math.abs(currentMotion.steerTarget) <= 0.0008 &&
+        !currentMotion.autoChargeActive &&
+        armSettled
+      ) {
+        return;
+      }
       controlModeRef.current = mode;
       setControlMode((current) => (current === mode ? current : mode));
       keysRef.current.clear();
       holdRef.current = null;
-      const activeCommand = activeCommandRef.current;
       if (activeCommand) {
         if (activeCommand.timer !== null) {
           window.clearTimeout(activeCommand.timer);
@@ -485,6 +503,9 @@ export function RobotViewport() {
           }
         });
         wakeupRef.current?.();
+      },
+      onAcknowledgement: (acknowledgement: CommandAcknowledgement) => {
+        setLastCommandStatus(acknowledgement.status);
       },
       onUnavailable: (error) => {
         setBackendSyncStatus({ status: 'disconnected', detail: error.message });
@@ -1757,6 +1778,7 @@ export function RobotViewport() {
       >
         STATE SYNC: {backendSyncStatus.status.toUpperCase()} | CONTROL:{' '}
         {controlMode}
+        {lastCommandStatus ? ` | CMD: ${lastCommandStatus}` : ''}
       </div>
       <RemoteController
         state={motionState}

@@ -1,9 +1,11 @@
 import { DEFAULT_ROBOT_ID } from '../contracts/robotState';
 import {
+  validateCommandAcknowledgement,
   validateControlStatus,
   validateRobotCommand,
 } from '../contracts/robotCommand';
 import type {
+  CommandAcknowledgement,
   CommandExecutionResult,
   ControlMode,
   ControlStatus,
@@ -23,6 +25,7 @@ export interface RobotCommandGatewayOptions {
     command: RobotCommand,
     complete: (result: CommandExecutionResult) => void,
   ) => void;
+  onAcknowledgement?: (acknowledgement: CommandAcknowledgement) => void;
   onUnavailable: (error: Error) => void;
 }
 
@@ -105,12 +108,15 @@ export class RobotCommandGatewayClient {
       expiresAt: new Date(now + 2000).toISOString(),
       reason,
     };
-    await this.request(
+    const response = await this.request(
       `/api/v1/robots/${encodeURIComponent(this.robotId)}/commands`,
       {
         method: 'POST',
         body: JSON.stringify(command),
       },
+    );
+    this.options.onAcknowledgement?.(
+      validateCommandAcknowledgement(await response.json(), command),
     );
   }
 
@@ -152,6 +158,11 @@ export class RobotCommandGatewayClient {
       if (responseBody.command === null || responseBody.command === undefined) return;
 
       const command = validateRobotCommand(responseBody.command, this.robotId);
+      if (responseBody.acknowledgement !== null) {
+        this.options.onAcknowledgement?.(
+          validateCommandAcknowledgement(responseBody.acknowledgement, command),
+        );
+      }
       if (command.kind !== 'stop' && status.mode !== 'AUTONOMOUS') {
         throw new Error('Backend dispatched an autonomous command outside AUTONOMOUS mode');
       }
@@ -196,7 +207,7 @@ export class RobotCommandGatewayClient {
     status: 'EXECUTING' | 'COMPLETED' | 'REJECTED' | 'CANCELLED',
     detail?: string,
   ): Promise<void> {
-    await this.request(
+    const response = await this.request(
       `/api/v1/robots/${encodeURIComponent(this.robotId)}/commands/${encodeURIComponent(command.commandId)}/ack`,
       {
         method: 'POST',
@@ -206,6 +217,9 @@ export class RobotCommandGatewayClient {
           detail: detail ?? null,
         }),
       },
+    );
+    this.options.onAcknowledgement?.(
+      validateCommandAcknowledgement(await response.json(), command),
     );
   }
 

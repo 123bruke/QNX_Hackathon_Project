@@ -7,6 +7,11 @@ export type CommandExecutionStatus =
   | 'COMPLETED'
   | 'REJECTED'
   | 'CANCELLED';
+export type CommandAcknowledgementStatus =
+  | 'QUEUED'
+  | 'DISPATCHED'
+  | CommandExecutionStatus
+  | 'EXPIRED';
 
 export interface CommandBase {
   commandId: string;
@@ -67,13 +72,50 @@ export interface CommandAcknowledgement {
   commandId: string;
   robotId: string;
   sequenceNumber: number;
-  status:
-    | 'QUEUED'
-    | 'DISPATCHED'
-    | CommandExecutionStatus
-    | 'EXPIRED';
+  status: CommandAcknowledgementStatus;
   timestamp: string;
   detail: string | null;
+}
+
+export function validateCommandAcknowledgement(
+  value: unknown,
+  command: RobotCommand,
+): CommandAcknowledgement {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('Backend returned an invalid command acknowledgement');
+  }
+  const acknowledgement = value as Record<string, unknown>;
+  const allowedStatuses = [
+    'QUEUED',
+    'DISPATCHED',
+    'EXECUTING',
+    'COMPLETED',
+    'REJECTED',
+    'CANCELLED',
+    'EXPIRED',
+  ] as const;
+  if (
+    acknowledgement.commandId !== command.commandId ||
+    acknowledgement.robotId !== command.robotId ||
+    acknowledgement.sequenceNumber !== command.sequenceNumber ||
+    typeof acknowledgement.status !== 'string' ||
+    !allowedStatuses.includes(
+      acknowledgement.status as (typeof allowedStatuses)[number],
+    ) ||
+    typeof acknowledgement.timestamp !== 'string' ||
+    !Number.isFinite(Date.parse(acknowledgement.timestamp)) ||
+    (acknowledgement.detail !== null && typeof acknowledgement.detail !== 'string')
+  ) {
+    throw new Error('Backend returned an invalid command acknowledgement');
+  }
+  return {
+    commandId: command.commandId,
+    robotId: command.robotId,
+    sequenceNumber: command.sequenceNumber,
+    status: acknowledgement.status as CommandAcknowledgementStatus,
+    timestamp: acknowledgement.timestamp,
+    detail: acknowledgement.detail as string | null,
+  };
 }
 
 export interface CommandDispatchResponse {
