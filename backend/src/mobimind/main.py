@@ -9,6 +9,10 @@ from mobimind.adapters.speech.stt_provider import (
     SpeechToTextProvider,
     create_stt_provider,
 )
+from mobimind.adapters.speech.tts_provider import (
+    TextToSpeechProvider,
+    create_tts_provider,
+)
 from mobimind.adapters.speech.language_detection_provider import (
     LanguageDetectionProvider,
     create_language_detection_provider,
@@ -24,8 +28,10 @@ from mobimind.api.routes.tasks import router as tasks_router
 from mobimind.core.config import (
     LanguageSettings,
     SpeechToTextSettings,
+    TextToSpeechSettings,
     load_language_settings,
     load_speech_settings,
+    load_tts_settings,
 )
 from mobimind.llm.client import (
     StructuredOutputProvider,
@@ -42,6 +48,7 @@ from mobimind.services.robot_state.state_manager import RobotStateManager
 from mobimind.services.speech.language_detection import LanguageDetectionService
 from mobimind.services.speech.transcription import SpeechTranscriptionService
 from mobimind.services.speech.translation import InstructionTranslationService
+from mobimind.services.speech.synthesis import SpeechSynthesisService
 
 
 def _build_normalizer(
@@ -75,6 +82,8 @@ def create_app(
     translation_provider: TranslationProvider | None = None,
     fallback_translation_provider: TranslationProvider | None = None,
     normalizer: InstructionNormalizationService | None = None,
+    tts_provider: TextToSpeechProvider | None = None,
+    tts_settings: TextToSpeechSettings | None = None,
 ) -> FastAPI:
     robot_id = os.getenv("MOBIMIND_ROBOT_ID", DEFAULT_ROBOT_ID)
     stale_after_seconds = float(os.getenv("MOBIMIND_STATE_STALE_AFTER_SECONDS", "2"))
@@ -103,6 +112,12 @@ def create_app(
         stt_settings,
         normalizer,
     )
+    tts_settings = tts_settings or load_tts_settings()
+    speech_synthesis_service = SpeechSynthesisService(
+        tts_provider or create_tts_provider(tts_settings),
+        tts_settings,
+        normalizer.translation_service,
+    )
 
     app = FastAPI(title="MobiMind Robot State API", version="1.0.0")
     origins = [
@@ -125,6 +140,7 @@ def create_app(
     app.state.text_task_service = text_task_service
     app.state.instruction_normalizer = normalizer
     app.state.speech_transcription_service = speech_transcription_service
+    app.state.speech_synthesis_service = speech_synthesis_service
     app.include_router(robot_state_router)
     app.include_router(control_router)
     app.include_router(tasks_router)
