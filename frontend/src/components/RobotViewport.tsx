@@ -1801,6 +1801,16 @@ export function RobotViewport() {
         apiBaseUrl={MOBIMIND_API_BASE_URL}
         robotId={MOBIMIND_ROBOT_ID}
       />
+      {robotFeedbackMessage && (
+        <div className="fixed right-3 top-14 z-30 max-w-[26rem] rounded border border-slate-600/70 bg-[#101216]/95 px-3 py-2 shadow-xl">
+          <VoiceFeedback
+            apiBaseUrl={MOBIMIND_API_BASE_URL}
+            robotId={MOBIMIND_ROBOT_ID}
+            message={robotFeedbackMessage}
+            interruptKey={robotFeedbackMessage.text}
+          />
+        </div>
+      )}
       <div
         role="status"
         aria-live="polite"
