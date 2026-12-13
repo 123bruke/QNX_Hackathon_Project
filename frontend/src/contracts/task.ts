@@ -96,7 +96,18 @@ export function parseTaskRecord(value: unknown, expectedRobotId: string): TaskRe
   if (task.plan !== null && !isTaskPlan(task.plan)) {
     throw new Error('Backend returned an invalid task plan');
   }
-  return task as TaskRecord;
+  return {
+    taskId: task.taskId,
+    robotId: expectedRobotId,
+    originalInstruction: task.originalInstruction,
+    clarificationResponses: task.clarificationResponses,
+    status: task.status as TaskStatus,
+    plan: task.plan as TaskPlan | null,
+    clarificationQuestion: task.clarificationQuestion as string | null,
+    errorCode: task.errorCode as string | null,
+    createdAt: task.createdAt,
+    updatedAt: task.updatedAt,
+  };
 }
 
 function isTaskPlan(value: unknown): value is TaskPlan {

@@ -149,6 +149,11 @@ class TextTaskService:
             task.updated_at = datetime.now(timezone.utc)
             return self.registry.save(task)
 
+        if (
+            interpretation.target_object is None
+            or interpretation.destination_object is None
+        ):
+            raise RuntimeError("Task clarification invariant was violated")
         task.plan = TaskPlan(
             target_object=interpretation.target_object,
             destination_object=interpretation.destination_object,

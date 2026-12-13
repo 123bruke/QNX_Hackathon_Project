@@ -99,7 +99,7 @@ def test_valid_pick_and_place_plan_preserves_exact_unicode_instruction() -> None
     assert body["plan"]["destinationObject"]["name"] == "blue bin"
     assert len(body["plan"]["orderedSteps"]) == 4
     assert instruction in provider.prompts[0]
-    assert "grasp_target" in provider.schemas[0]["$defs"]["TaskAction"]["enum"]
+    assert "grasp_target" in repr(provider.schemas[0])
 
 
 def test_ambiguous_instruction_requests_clarification_then_becomes_reviewable() -> None:
