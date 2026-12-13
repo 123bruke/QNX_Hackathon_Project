@@ -9,6 +9,7 @@ from mobimind.adapters.speech.language_types import (
     TranslationResult,
 )
 from mobimind.core.config import LanguageSettings
+from mobimind.domain.languages import SUPPORTED_LANGUAGE_CODES
 from mobimind.domain.robotics_glossary import (
     ROBOTICS_GLOSSARY,
     translate_glossary,
