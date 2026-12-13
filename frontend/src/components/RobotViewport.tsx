@@ -72,6 +72,8 @@ import {
 } from '../warehouse/navigation';
 import { HoldAction, RemoteController } from './RemoteController';
 import { TaskInput } from './TaskInput';
+import { VoiceFeedback } from './VoiceFeedback';
+import type { VoiceFeedbackMessage } from '../services/voiceFeedback';
 
 const MAP_ORTHO_HALF_H = 1.85; // Tighter high-top framing for high-accuracy LiDAR & object visibility
 const LIVE_LIDAR_RAYS = 72;
@@ -101,6 +103,10 @@ export function RobotViewport() {
   const [backendSyncStatus, setBackendSyncStatus] =
     useState<RobotStateSyncStatus>({ status: 'connecting' });
   const [controlMode, setControlMode] = useState<ControlMode>('MANUAL');
+  const [robotFeedbackMessage, setRobotFeedbackMessage] =
+    useState<VoiceFeedbackMessage | null>(null);
+  const lowBatteryFeedbackRef = useRef(false);
+  const chargingFeedbackRef = useRef(false);
   const [lastCommandStatus, setLastCommandStatus] = useState<string | null>(null);
   const stateRef = useRef<RobotMotionState>(motionState);
   const controlModeRef = useRef<ControlMode>('MANUAL');
@@ -1444,6 +1450,35 @@ export function RobotViewport() {
       ) {
         uiBatterySyncAccum = 0;
         setMotionState(stateRef.current);
+      }
+
+      if (
+        batRes.percent <= 20 &&
+        !batRes.isCharging &&
+        !lowBatteryFeedbackRef.current
+      ) {
+        lowBatteryFeedbackRef.current = true;
+        setRobotFeedbackMessage({
+          text: 'Low battery.',
+          language: 'en',
+        });
+      } else if (batRes.percent > 20) {
+        lowBatteryFeedbackRef.current = false;
+      }
+      if (batRes.isCharging && !chargingFeedbackRef.current) {
+        chargingFeedbackRef.current = true;
+        setRobotFeedbackMessage({
+          text: 'Charging confirmed.',
+          language: 'en',
+        });
+      } else if (!batRes.isCharging) {
+        chargingFeedbackRef.current = false;
+      }
+      if (vehicleCollided && batRes.percent > 20 && !batRes.isCharging) {
+        setRobotFeedbackMessage({
+          text: 'Obstacle detected. Replanning the route.',
+          language: 'en',
+        });
       }
 
       // 7. Rear Antenna Status Beacon (Green = All OK, Red = Collision, Depleted Battery, or Bad Event)

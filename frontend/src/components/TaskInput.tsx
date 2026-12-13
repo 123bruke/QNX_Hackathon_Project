@@ -44,6 +44,55 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
     );
   }, [task]);
 
+  useEffect(() => {
+    if (!task) return;
+    const language = (
+      task.normalization?.detectedLanguage &&
+      ['en', 'am', 'om', 'fr', 'ar'].includes(
+        task.normalization.detectedLanguage,
+      )
+        ? task.normalization.detectedLanguage
+        : 'en'
+    ) as SupportedTtsLanguage;
+    let message: string | null = null;
+    switch (task.status) {
+      case 'UNDERSTANDING':
+        message = 'Task interpretation is in progress.';
+        break;
+      case 'NEEDS_CLARIFICATION':
+        message =
+          task.normalization?.requiresConfirmation
+            ? 'Please review the English normalization.'
+            : task.clarificationQuestion
+              ? task.clarificationQuestion
+              : 'Please clarify the missing task information.';
+        break;
+      case 'READY_FOR_APPROVAL':
+        message = 'Please approve the interpreted task.';
+        break;
+      case 'APPROVED':
+        message = 'Task approved. Robot execution is not active in this phase.';
+        break;
+      case 'RUNNING':
+        message = 'Task started.';
+        break;
+      case 'SUCCEEDED':
+        message = 'Task completed successfully.';
+        break;
+      case 'FAILED':
+        message = 'Task failed.';
+        break;
+      case 'CANCELLED':
+        message = 'Task cancelled.';
+        break;
+      default:
+        message = null;
+    }
+    setFeedbackMessage(
+      message ? { text: message, language } : null,
+    );
+  }, [task]);
+
   const runRequest = async (request: () => Promise<TaskRecord>) => {
     setBusy(true);
     setError(null);
@@ -64,6 +113,16 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
   const submitInstruction = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!instruction.trim() || busy) return;
+    const language = (
+      instructionLanguage &&
+      ['en', 'am', 'om', 'fr', 'ar'].includes(instructionLanguage)
+        ? instructionLanguage
+        : 'en'
+    ) as SupportedTtsLanguage;
+    setFeedbackMessage({
+      text: 'Instruction received.',
+      language,
+    });
     void runRequest(() =>
       client.submit(instruction, {
         modality: instructionModality,
@@ -133,6 +192,15 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
           {error}
         </p>
       )}
+
+      <div className="px-3 pb-2">
+        <VoiceFeedback
+          apiBaseUrl={apiBaseUrl}
+          robotId={robotId}
+          message={feedbackMessage}
+          interruptKey={task?.taskId}
+        />
+      </div>
 
       {task && (
         <div className="max-h-[45vh] space-y-2 overflow-y-auto border-t border-slate-700 p-3 text-xs">
