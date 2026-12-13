@@ -15,6 +15,58 @@ from mobimind.domain.robotics_glossary import (
 )
 
 
+FEEDBACK_TRANSLATIONS: dict[str, dict[str, str]] = {
+    "am": {
+        "Instruction received.": "መመሪያ ተቀብሏል።",
+        "Task interpretation is ready for review.": "የተግባር ትርጉም ለግምገማ ዝግጁ ነው።",
+        "Please clarify the missing task information.": "እባክዎ የጎደለውን የተግባር መረጃ ያብራሩ።",
+        "Please approve the interpreted task.": "እባክዎ የተተረጎመውን ተግባር ያጽድቁ።",
+        "Task started.": "ተግባር ተጀምሯል።",
+        "Obstacle detected. Replanning the route.": "መሰናክል ተገኝቷል። መንገዱን እንደገና እያቀድን ነው።",
+        "Low battery.": "ባትሪው ዝቅተኛ ነው።",
+        "Charging confirmed.": "ኃይል መሙላት ተረጋግጧል።",
+        "Task completed successfully.": "ተግባሩ በተሳካ ሁኔታ ተጠናቋል።",
+        "Task failed.": "ተግባሩ አልተሳካም።",
+    },
+    "om": {
+        "Instruction received.": "Qajeelfamni fudhatameera.",
+        "Task interpretation is ready for review.": "Hiikni hojii ilaalamuuf qophaa'eera.",
+        "Please clarify the missing task information.": "Mee odeeffannoo hojii irraa hanqate ibsaa.",
+        "Please approve the interpreted task.": "Mee hojii hiikame mirkaneessaa.",
+        "Task started.": "Hojii eegaleera.",
+        "Obstacle detected. Replanning the route.": "Cufaasa argameera. Karaatti deebinee karoora yaadduu.",
+        "Low battery.": "Battarii gadi aanaa.",
+        "Charging confirmed.": "Chaarjingiin mirkanaa'eera.",
+        "Task completed successfully.": "Hojii milkaa'inaan xumurameera.",
+        "Task failed.": "Hojii kufe.",
+    },
+    "fr": {
+        "Instruction received.": "Instruction reçue.",
+        "Task interpretation is ready for review.": "L'interprétation de la tâche est prête pour examen.",
+        "Please clarify the missing task information.": "Veuillez préciser les informations manquantes.",
+        "Please approve the interpreted task.": "Veuillez approuver la tâche interprétée.",
+        "Task started.": "Tâche démarrée.",
+        "Obstacle detected. Replanning the route.": "Obstacle détecté. Recalcul de l'itinéraire.",
+        "Low battery.": "Batterie faible.",
+        "Charging confirmed.": "Charge confirmée.",
+        "Task completed successfully.": "Tâche terminée avec succès.",
+        "Task failed.": "La tâche a échoué.",
+    },
+    "ar": {
+        "Instruction received.": "تم استلام التعليمات.",
+        "Task interpretation is ready for review.": "تفسير المهمة جاهز للمراجعة.",
+        "Please clarify the missing task information.": "يرجى توضيح معلومات المهمة الناقصة.",
+        "Please approve the interpreted task.": "يرجى الموافقة على المهمة المفسرة.",
+        "Task started.": "تم بدء المهمة.",
+        "Obstacle detected. Replanning the route.": "تم اكتشاف عقبة. جارٍ إعادة تخطيط المسار.",
+        "Low battery.": "البطارية منخفضة.",
+        "Charging confirmed.": "تم تأكيد الشحن.",
+        "Task completed successfully.": "اكتملت المهمة بنجاح.",
+        "Task failed.": "فشلت المهمة.",
+    },
+}
+
+
 class TranslationProvider(Protocol):
     name: str
     model: str
@@ -71,12 +123,7 @@ class GlossaryTranslationProvider:
                 raise LanguageProviderUnavailable(
                     "The glossary translator has no response for this feedback text"
                 )
-            from mobimind.domain.robotics_glossary import GlossaryTranslation
-            translated = GlossaryTranslation(
-                text=translated_text,
-                ambiguous=False,
-                untranslated_terms=(),
-            )
+            return TranslationResult(text=translated_text, ambiguous=False)
         if not translated.text.strip():
             raise LanguageProviderInvalidResponse(
                 "Glossary translation produced no English text"
