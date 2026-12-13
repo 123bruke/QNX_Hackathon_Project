@@ -16,6 +16,20 @@ DEFAULT_SUPPORTED_LANGUAGES = SUPPORTED_LANGUAGE_CODES
 
 
 @dataclass(frozen=True)
+class TextToSpeechSettings:
+    provider: str = "disabled"
+    base_url: str = ""
+    api_key: str = ""
+    model: str = "tts-1"
+    default_voice: str = "alloy"
+    voice_by_language: tuple[tuple[str, str], ...] = ()
+    speaking_rate: float = 1.0
+    audio_format: str = "mp3"
+    timeout_seconds: float = 20.0
+    supported_languages: tuple[str, ...] = SUPPORTED_LANGUAGE_CODES
+
+
+@dataclass(frozen=True)
 class SpeechToTextSettings:
     provider: str = "disabled"
     base_url: str = ""
@@ -164,4 +178,55 @@ def load_speech_settings(
             0,
             _env_int(source, "MOBIMIND_STT_MAX_DURATION_MS", DEFAULT_STT_MAX_DURATION_MS),
         ),
+    )
+
+
+def load_tts_settings(
+    env: Mapping[str, str] | None = None,
+) -> TextToSpeechSettings:
+    source = os.environ if env is None else env
+    supported = _parse_supported_languages(
+        source.get(
+            "MOBIMIND_TTS_SUPPORTED_LANGUAGES",
+            ",".join(DEFAULT_SUPPORTED_LANGUAGES),
+        )
+    )
+    voice_by_language: list[tuple[str, str]] = []
+    for code in supported:
+        voice = source.get(
+            f"MOBIMIND_TTS_VOICE_{code.upper()}",
+            "",
+        ).strip()
+        if voice:
+            voice_by_language.append((code, voice))
+
+    audio_format = (
+        source.get("MOBIMIND_TTS_AUDIO_FORMAT", "mp3").strip().lower()
+        or "mp3"
+    )
+    supported_format_types = {"mp3", "wav", "opus", "aac", "flac"}
+    if audio_format not in supported_format_types:
+        audio_format = "mp3"
+    return TextToSpeechSettings(
+        provider=(
+            source.get("MOBIMIND_TTS_PROVIDER", "disabled").strip().lower()
+            or "disabled"
+        ),
+        base_url=source.get("MOBIMIND_TTS_BASE_URL", "").strip(),
+        api_key=source.get("MOBIMIND_TTS_API_KEY", "").strip(),
+        model=source.get("MOBIMIND_TTS_MODEL", "tts-1").strip() or "tts-1",
+        default_voice=(
+            source.get("MOBIMIND_TTS_VOICE", "alloy").strip() or "alloy"
+        ),
+        voice_by_language=tuple(voice_by_language),
+        speaking_rate=max(
+            0.25,
+            min(4.0, _env_float(source, "MOBIMIND_TTS_SPEAKING_RATE", 1.0)),
+        ),
+        audio_format=audio_format,
+        timeout_seconds=max(
+            0.1,
+            _env_float(source, "MOBIMIND_TTS_TIMEOUT_SECONDS", 20.0),
+        ),
+        supported_languages=supported,
     )

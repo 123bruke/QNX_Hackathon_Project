@@ -41,8 +41,13 @@ class StaticDetectionProvider:
     name = "static"
     model = "static-1"
 
-    def __init__(self, result: LanguageDetectionResult) -> None:
-        self.result = result
+    def __init__(
+        self,
+        result: LanguageDetectionResult | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.result = result or LanguageDetectionResult(language=None)
+        self.error = error
 
     def detect(
         self,
@@ -52,6 +57,8 @@ class StaticDetectionProvider:
         timeout_seconds: float,
     ) -> LanguageDetectionResult:
         del text, allowed_languages, timeout_seconds
+        if self.error is not None:
+            raise self.error
         return self.result
 
 
@@ -263,6 +270,31 @@ def test_translation_timeout_is_reported_as_failure() -> None:
     assert result.review_status == "failed"
     assert result.error_code == "translation_timeout"
     assert result.canonical_english is None
+
+
+def test_detection_timeout_without_hint_is_reported_as_failure() -> None:
+    normalizer = make_normalizer(
+        detection=StaticDetectionProvider(error=LanguageProviderTimeout("slow"))
+    )
+
+    result = normalizer.normalize(ENGLISH)
+
+    assert result.review_status == "failed"
+    assert result.error_code == "detection_timeout"
+    assert result.canonical_english is None
+
+
+def test_detection_timeout_with_hint_requires_confirmation() -> None:
+    normalizer = make_normalizer(
+        detection=StaticDetectionProvider(error=LanguageProviderTimeout("slow"))
+    )
+
+    result = normalizer.normalize(ENGLISH, language_hint="en")
+
+    assert result.detected_language == "en"
+    assert result.canonical_english == ENGLISH
+    assert result.requires_confirmation is True
+    assert "detection_timeout" in result.notes
 
 
 def test_translation_unavailable_falls_back_to_glossary() -> None:

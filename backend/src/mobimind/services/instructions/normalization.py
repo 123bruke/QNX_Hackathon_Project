@@ -51,6 +51,7 @@ class InstructionNormalizationService:
         supported = set(self.settings.supported_languages)
         notes: list[str] = []
         hint = normalize_language_code(language_hint)
+        ignored_hint: str | None = None
 
         if hint is not None and hint not in supported:
             if language_hint_authoritative:
@@ -65,6 +66,7 @@ class InstructionNormalizationService:
                     error_code="unsupported_language",
                 )
             notes.append("ignored_unsupported_language_hint")
+            ignored_hint = hint
             hint = None
         if not text.strip():
             return self._failed(
@@ -85,6 +87,12 @@ class InstructionNormalizationService:
         )
         notes.extend(detection.notes)
         detected = detection.language
+        if (
+            ignored_hint is not None
+            and detected == ignored_hint
+            and detection.error_code is not None
+        ):
+            detected = None
 
         if hint is not None and hint in supported:
             if detected is None:
@@ -102,6 +110,18 @@ class InstructionNormalizationService:
                 notes.append("language_hint_used_low_confidence")
 
         if detected is None:
+            if detection.error_code is not None:
+                return self._failed(
+                    text,
+                    modality,
+                    timestamp,
+                    detected_language=None,
+                    language_supported=False,
+                    detection=detection,
+                    provider=None,
+                    notes=notes + [detection.error_code],
+                    error_code=detection.error_code,
+                )
             return self._failed(
                 text,
                 modality,

@@ -62,11 +62,21 @@ class GlossaryTranslationProvider:
         timeout_seconds: float,
     ) -> TranslationResult:
         del timeout_seconds
-        if target_language != "en":
-            raise LanguageProviderUnavailable(
-                "The glossary translator only targets canonical English"
+        if target_language == "en":
+            translated = translate_glossary(text, source_language)
+        else:
+            feedback = FEEDBACK_TRANSLATIONS.get(target_language, {})
+            translated_text = feedback.get(text)
+            if translated_text is None:
+                raise LanguageProviderUnavailable(
+                    "The glossary translator has no response for this feedback text"
+                )
+            from mobimind.domain.robotics_glossary import GlossaryTranslation
+            translated = GlossaryTranslation(
+                text=translated_text,
+                ambiguous=False,
+                untranslated_terms=(),
             )
-        translated = translate_glossary(text, source_language)
         if not translated.text.strip():
             raise LanguageProviderInvalidResponse(
                 "Glossary translation produced no English text"
