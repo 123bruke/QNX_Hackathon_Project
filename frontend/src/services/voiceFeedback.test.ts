@@ -83,6 +83,7 @@ test('playback can be muted, replayed, and stopped', async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(played.length, 2);
   controller.stop();
+  await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(played.at(-1)?.paused, true);
 });
 
