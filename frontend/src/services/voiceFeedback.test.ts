@@ -14,7 +14,6 @@ class FakeAudio {
 
   play(): Promise<void> {
     this.paused = false;
-    queueMicrotask(() => this.onended?.());
     return Promise.resolve();
   }
 
