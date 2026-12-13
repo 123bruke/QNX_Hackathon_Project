@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, status
 
+from mobimind.schemas.instruction import NormalizationConfirmation
 from mobimind.schemas.task import TaskClarification, TaskRecord, TaskSubmission
 from mobimind.services.instructions.text_input import (
     TaskNotFound,
@@ -34,7 +35,12 @@ def submit_task(
     request: Request,
 ) -> TaskRecord:
     try:
-        return _service(request).submit(robot_id, submission.instruction)
+        return _service(request).submit(
+            robot_id,
+            submission.instruction,
+            modality=submission.input_modality,
+            language=submission.language,
+        )
     except (TaskNotFound, TaskStateConflict) as error:
         _raise_service_error(error)
 
@@ -62,6 +68,31 @@ def clarify_task(
             robot_id,
             task_id,
             clarification.response,
+        )
+    except (TaskNotFound, TaskStateConflict) as error:
+        _raise_service_error(error)
+
+
+@router.post(
+    "/{robot_id}/tasks/{task_id}/confirm-normalization",
+    response_model=TaskRecord,
+)
+def confirm_normalization(
+    robot_id: str,
+    task_id: UUID,
+    request: Request,
+    confirmation: NormalizationConfirmation | None = None,
+) -> TaskRecord:
+    if confirmation is not None and not confirmation.confirmed:
+        raise HTTPException(
+            status_code=409,
+            detail="Normalization confirmation was not accepted",
+        )
+    try:
+        return _service(request).confirm_normalization(
+            robot_id,
+            task_id,
+            confirmation.canonical_english if confirmation else None,
         )
     except (TaskNotFound, TaskStateConflict) as error:
         _raise_service_error(error)

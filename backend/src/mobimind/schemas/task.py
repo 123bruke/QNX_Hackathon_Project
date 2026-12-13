@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, field_validator
 
+from mobimind.schemas.instruction import NormalizedInstruction
 from mobimind.schemas.robot import ContractModel
 
 
@@ -63,12 +64,21 @@ class TaskPlan(ContractModel):
 
 class TaskSubmission(ContractModel):
     instruction: str = Field(min_length=1, max_length=4000)
+    input_modality: Literal["text", "voice"] = "text"
+    language: str | None = Field(default=None, max_length=40)
 
     @field_validator("instruction")
     @classmethod
     def instruction_must_contain_text(cls, value: str) -> str:
         if not value.strip():
             raise ValueError("instruction must contain non-whitespace text")
+        return value
+
+    @field_validator("language")
+    @classmethod
+    def language_must_contain_text(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            return None
         return value
 
 
@@ -90,6 +100,7 @@ class TaskRecord(ContractModel):
     clarification_responses: list[str]
     status: TaskStatus
     plan: TaskPlan | None = None
+    normalization: NormalizedInstruction | None = None
     clarification_question: str | None = None
     error_code: str | None = None
     created_at: datetime

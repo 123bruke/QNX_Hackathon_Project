@@ -37,6 +37,29 @@ export interface TaskPlan {
   orderedSteps: TaskStep[];
 }
 
+export type NormalizationReviewStatus =
+  | 'accepted'
+  | 'needs_confirmation'
+  | 'failed';
+
+export interface NormalizedInstruction {
+  originalText: string;
+  inputModality: 'text' | 'voice';
+  detectedLanguage: string | null;
+  detectionConfidence: number | null;
+  languageSupported: boolean;
+  canonicalEnglish: string | null;
+  detectionProvider: string | null;
+  detectionModel: string | null;
+  translationProvider: string | null;
+  translationModel: string | null;
+  timestamp: string;
+  requiresConfirmation: boolean;
+  reviewStatus: NormalizationReviewStatus;
+  notes: string[];
+  errorCode: string | null;
+}
+
 export interface TaskRecord {
   taskId: string;
   robotId: string;
@@ -44,6 +67,7 @@ export interface TaskRecord {
   clarificationResponses: string[];
   status: TaskStatus;
   plan: TaskPlan | null;
+  normalization: NormalizedInstruction | null;
   clarificationQuestion: string | null;
   errorCode: string | null;
   createdAt: string;
@@ -69,6 +93,74 @@ const TASK_ACTIONS: readonly TaskAction[] = [
   'place_target',
   'verify_placement',
 ];
+
+const REVIEW_STATUSES: readonly NormalizationReviewStatus[] = [
+  'accepted',
+  'needs_confirmation',
+  'failed',
+];
+
+export function parseNormalizedInstruction(
+  value: unknown,
+): NormalizedInstruction {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('Backend returned an invalid normalization record');
+  }
+  const record = value as Record<string, unknown>;
+  const validConfidence =
+    record.detectionConfidence === null ||
+    (typeof record.detectionConfidence === 'number' &&
+      Number.isFinite(record.detectionConfidence) &&
+      record.detectionConfidence >= 0 &&
+      record.detectionConfidence <= 1);
+  const validNotes =
+    Array.isArray(record.notes) &&
+    record.notes.every((note) => typeof note === 'string');
+  if (
+    typeof record.originalText !== 'string' ||
+    (record.inputModality !== 'text' && record.inputModality !== 'voice') ||
+    (record.detectedLanguage !== null &&
+      typeof record.detectedLanguage !== 'string') ||
+    !validConfidence ||
+    typeof record.languageSupported !== 'boolean' ||
+    (record.canonicalEnglish !== null &&
+      typeof record.canonicalEnglish !== 'string') ||
+    (record.detectionProvider !== null &&
+      typeof record.detectionProvider !== 'string') ||
+    (record.detectionModel !== null &&
+      typeof record.detectionModel !== 'string') ||
+    (record.translationProvider !== null &&
+      typeof record.translationProvider !== 'string') ||
+    (record.translationModel !== null &&
+      typeof record.translationModel !== 'string') ||
+    typeof record.timestamp !== 'string' ||
+    !Number.isFinite(Date.parse(record.timestamp)) ||
+    typeof record.requiresConfirmation !== 'boolean' ||
+    typeof record.reviewStatus !== 'string' ||
+    !REVIEW_STATUSES.includes(record.reviewStatus as NormalizationReviewStatus) ||
+    !validNotes ||
+    (record.errorCode !== null && typeof record.errorCode !== 'string')
+  ) {
+    throw new Error('Backend returned an invalid normalization record');
+  }
+  return {
+    originalText: record.originalText,
+    inputModality: record.inputModality,
+    detectedLanguage: record.detectedLanguage as string | null,
+    detectionConfidence: record.detectionConfidence as number | null,
+    languageSupported: record.languageSupported,
+    canonicalEnglish: record.canonicalEnglish as string | null,
+    detectionProvider: record.detectionProvider as string | null,
+    detectionModel: record.detectionModel as string | null,
+    translationProvider: record.translationProvider as string | null,
+    translationModel: record.translationModel as string | null,
+    timestamp: record.timestamp,
+    requiresConfirmation: record.requiresConfirmation,
+    reviewStatus: record.reviewStatus as NormalizationReviewStatus,
+    notes: record.notes as string[],
+    errorCode: record.errorCode as string | null,
+  };
+}
 
 export function parseTaskRecord(value: unknown, expectedRobotId: string): TaskRecord {
   if (typeof value !== 'object' || value === null) {
@@ -96,6 +188,10 @@ export function parseTaskRecord(value: unknown, expectedRobotId: string): TaskRe
   if (task.plan !== null && !isTaskPlan(task.plan)) {
     throw new Error('Backend returned an invalid task plan');
   }
+  const normalization =
+    task.normalization === undefined || task.normalization === null
+      ? null
+      : parseNormalizedInstruction(task.normalization);
   return {
     taskId: task.taskId,
     robotId: expectedRobotId,
@@ -103,6 +199,7 @@ export function parseTaskRecord(value: unknown, expectedRobotId: string): TaskRe
     clarificationResponses: task.clarificationResponses,
     status: task.status as TaskStatus,
     plan: task.plan as TaskPlan | null,
+    normalization,
     clarificationQuestion: task.clarificationQuestion as string | null,
     errorCode: task.errorCode as string | null,
     createdAt: task.createdAt,

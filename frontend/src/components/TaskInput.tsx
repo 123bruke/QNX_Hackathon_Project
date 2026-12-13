@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { TaskSubmissionClient } from '../services/taskSubmission';
 import type { TaskRecord, TaskStatus } from '../contracts/task';
+import { VoiceInput } from './VoiceInput';
 
 interface TaskInputProps {
   apiBaseUrl: string;
@@ -19,10 +20,25 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
     [apiBaseUrl, robotId],
   );
   const [instruction, setInstruction] = useState('');
+  const [instructionModality, setInstructionModality] = useState<'text' | 'voice'>(
+    'text',
+  );
+  const [instructionLanguage, setInstructionLanguage] = useState<string | null>(
+    null,
+  );
   const [clarification, setClarification] = useState('');
+  const [confirmationText, setConfirmationText] = useState('');
   const [task, setTask] = useState<TaskRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setConfirmationText(
+      task?.normalization?.requiresConfirmation
+        ? (task.normalization.canonicalEnglish ?? '')
+        : '',
+    );
+  }, [task]);
 
   const runRequest = async (request: () => Promise<TaskRecord>) => {
     setBusy(true);
@@ -44,13 +60,25 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
   const submitInstruction = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!instruction.trim() || busy) return;
-    void runRequest(() => client.submit(instruction));
+    void runRequest(() =>
+      client.submit(instruction, {
+        modality: instructionModality,
+        language: instructionLanguage,
+      }),
+    );
   };
 
   const submitClarification = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!task || !clarification.trim() || busy) return;
     void runRequest(() => client.clarify(task.taskId, clarification));
+  };
+
+  const confirmNormalization = () => {
+    if (!task || busy || !confirmationText.trim()) return;
+    void runRequest(() =>
+      client.confirmNormalization(task.taskId, confirmationText.trim()),
+    );
   };
 
   const canCancel =
@@ -69,11 +97,23 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
           id="task-instruction"
           dir="auto"
           value={instruction}
-          onChange={(event) => setInstruction(event.target.value)}
+          onChange={(event) => {
+            setInstruction(event.target.value);
+            setInstructionModality('text');
+            setInstructionLanguage(null);
+          }}
           maxLength={4000}
           rows={3}
           placeholder="Describe a pick-and-place task in your language"
           className="w-full resize-y rounded border border-slate-600 bg-[#191c22] p-2 text-sm text-white outline-none focus:border-cyan-400"
+        />
+        <VoiceInput
+          apiBaseUrl={apiBaseUrl}
+          onTranscript={(transcript, meta) => {
+            setInstruction(transcript);
+            setInstructionModality(meta.modality);
+            setInstructionLanguage(meta.language);
+          }}
         />
         <button
           type="submit"
@@ -100,7 +140,70 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
             {task.originalInstruction}
           </p>
 
-          {task.status === 'NEEDS_CLARIFICATION' && task.clarificationQuestion && (
+          {task.normalization && (
+            <div className="space-y-1 rounded border border-slate-700 bg-black/20 p-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
+                <span>
+                  NORMALIZED ·{' '}
+                  {task.normalization.detectedLanguage ?? 'language unknown'} ·{' '}
+                  {task.normalization.inputModality}
+                </span>
+                <span>{task.normalization.reviewStatus.replaceAll('_', ' ')}</span>
+              </div>
+              <p dir="auto" className="whitespace-pre-wrap break-words text-slate-100">
+                {task.normalization.canonicalEnglish ??
+                  'No English normalization available'}
+              </p>
+              <p className="break-words text-[10px] text-slate-400">
+                {task.normalization.detectionProvider ?? 'no detector'}/
+                {task.normalization.detectionModel ?? 'n/a'} →{' '}
+                {task.normalization.translationProvider ?? 'no translator'}/
+                {task.normalization.translationModel ?? 'n/a'}
+                {task.normalization.detectionConfidence !== null &&
+                  ` · ${Math.round(task.normalization.detectionConfidence * 100)}%`}
+              </p>
+              {task.normalization.notes.length > 0 && (
+                <p className="break-words text-[10px] text-amber-300">
+                  {task.normalization.notes.join(' · ')}
+                </p>
+              )}
+              {task.normalization.errorCode && (
+                <p className="text-[10px] text-rose-300">
+                  {task.normalization.errorCode.replaceAll('_', ' ')}
+                </p>
+              )}
+            </div>
+          )}
+
+          {task.normalization?.requiresConfirmation && (
+            <div className="space-y-2 rounded border border-amber-500/50 bg-amber-950/20 p-2">
+              <p className="text-[10px] text-amber-200">
+                Review the original text and the English normalization. Correct the
+                English if needed, then confirm before the task is interpreted.
+              </p>
+              <textarea
+                dir="auto"
+                value={confirmationText}
+                onChange={(event) => setConfirmationText(event.target.value)}
+                maxLength={4000}
+                rows={2}
+                aria-label="English normalization"
+                className="w-full rounded border border-amber-500/40 bg-[#191c22] p-2 text-sm outline-none focus:border-amber-400"
+              />
+              <button
+                type="button"
+                disabled={busy || !confirmationText.trim()}
+                onClick={confirmNormalization}
+                className="rounded border border-amber-500/60 px-3 py-1 font-mono text-[10px] text-amber-100 disabled:opacity-50"
+              >
+                CONFIRM ENGLISH
+              </button>
+            </div>
+          )}
+
+          {task.status === 'NEEDS_CLARIFICATION' &&
+            task.clarificationQuestion &&
+            !task.normalization?.requiresConfirmation && (
             <form onSubmit={submitClarification} className="space-y-2">
               <p dir="auto" className="text-amber-200">{task.clarificationQuestion}</p>
               <textarea

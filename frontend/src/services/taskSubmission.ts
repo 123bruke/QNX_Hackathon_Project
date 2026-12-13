@@ -8,6 +8,11 @@ export interface TaskSubmissionClientOptions {
   fetchImpl?: typeof fetch;
 }
 
+export interface TaskSubmissionOptions {
+  modality?: 'text' | 'voice';
+  language?: string | null;
+}
+
 export class TaskSubmissionClient {
   private readonly apiBaseUrl: string;
   private readonly robotId: string;
@@ -19,14 +24,37 @@ export class TaskSubmissionClient {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   }
 
-  submit(instruction: string): Promise<TaskRecord> {
-    return this.post('/tasks', { instruction });
+  submit(
+    instruction: string,
+    options: TaskSubmissionOptions = {},
+  ): Promise<TaskRecord> {
+    const body: Record<string, string> = { instruction };
+    if (options.modality === 'voice') {
+      body.inputModality = 'voice';
+    }
+    if (options.language) {
+      body.language = options.language;
+    }
+    return this.post('/tasks', body);
   }
 
   clarify(taskId: string, response: string): Promise<TaskRecord> {
     return this.post(`/tasks/${encodeURIComponent(taskId)}/clarifications`, {
       response,
     });
+  }
+
+  confirmNormalization(
+    taskId: string,
+    canonicalEnglish?: string,
+  ): Promise<TaskRecord> {
+    return this.post(
+      `/tasks/${encodeURIComponent(taskId)}/confirm-normalization`,
+      {
+        confirmed: true,
+        ...(canonicalEnglish ? { canonicalEnglish } : {}),
+      },
+    );
   }
 
   approve(taskId: string): Promise<TaskRecord> {

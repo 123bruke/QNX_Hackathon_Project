@@ -82,6 +82,7 @@ def test_valid_pick_and_place_plan_preserves_exact_unicode_instruction() -> None
         "dépose la boîte rouge dans le bac bleu; "
         "ضع الصندوق الأحمر في الحاوية الزرقاء.  "
     )
+    canonical = "Pick up the red box and place it in the blue bin."
     provider = FakeProvider(valid_interpretation())
     client = make_client(provider)
 
@@ -93,12 +94,33 @@ def test_valid_pick_and_place_plan_preserves_exact_unicode_instruction() -> None
     assert response.status_code == 201
     body = response.json()
     assert body["originalInstruction"] == instruction
-    assert body["status"] == "READY_FOR_APPROVAL"
-    assert body["plan"]["targetObject"]["color"] == "red"
-    assert body["plan"]["targetObject"]["objectClass"] == "box"
-    assert body["plan"]["destinationObject"]["name"] == "blue bin"
-    assert len(body["plan"]["orderedSteps"]) == 4
-    assert instruction in provider.prompts[0]
+    normalization = body["normalization"]
+    assert normalization["originalText"] == instruction
+    assert normalization["detectedLanguage"] in {"am", "ar"}
+    assert normalization["requiresConfirmation"] is True
+    assert normalization["reviewStatus"] == "needs_confirmation"
+    assert "code_switching_detected" in normalization["notes"]
+    assert body["status"] == "NEEDS_CLARIFICATION"
+    assert provider.prompts == []
+
+    confirmed = client.post(
+        f"/api/v1/robots/test-robot/tasks/{body['taskId']}/confirm-normalization",
+        json={"canonicalEnglish": canonical, "confirmed": True},
+    )
+
+    assert confirmed.status_code == 200
+    task = confirmed.json()
+    assert task["status"] == "READY_FOR_APPROVAL"
+    assert task["originalInstruction"] == instruction
+    assert task["normalization"]["canonicalEnglish"] == canonical
+    assert task["normalization"]["reviewStatus"] == "accepted"
+    assert task["normalization"]["requiresConfirmation"] is False
+    assert task["plan"]["targetObject"]["color"] == "red"
+    assert task["plan"]["targetObject"]["objectClass"] == "box"
+    assert task["plan"]["destinationObject"]["name"] == "blue bin"
+    assert len(task["plan"]["orderedSteps"]) == 4
+    assert canonical in provider.prompts[0]
+    assert instruction not in provider.prompts[0]
     assert "grasp_target" in repr(provider.schemas[0])
 
 

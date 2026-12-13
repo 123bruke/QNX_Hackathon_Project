@@ -9,11 +9,15 @@ from mobimind.llm.structured_output import (
     InvalidStructuredOutput,
     StructuredTaskInterpreter,
 )
+from mobimind.schemas.instruction import NormalizedInstruction
 from mobimind.schemas.task import (
     TaskInterpretation,
     TaskPlan,
     TaskRecord,
     TaskStatus,
+)
+from mobimind.services.instructions.normalization import (
+    InstructionNormalizationService,
 )
 
 MAX_CLARIFICATION_RESPONSES = 10
@@ -51,12 +55,21 @@ class TextTaskService:
         robot_id: str,
         interpreter: StructuredTaskInterpreter,
         registry: TaskRegistry | None = None,
+        normalizer: InstructionNormalizationService | None = None,
     ) -> None:
         self.robot_id = robot_id
         self.interpreter = interpreter
         self.registry = registry or TaskRegistry()
+        self.normalizer = normalizer
 
-    def submit(self, robot_id: str, instruction: str) -> TaskRecord:
+    def submit(
+        self,
+        robot_id: str,
+        instruction: str,
+        *,
+        modality: str = "text",
+        language: str | None = None,
+    ) -> TaskRecord:
         self._check_robot(robot_id)
         now = datetime.now(timezone.utc)
         task = TaskRecord(
@@ -68,6 +81,24 @@ class TextTaskService:
             created_at=now,
             updated_at=now,
         )
+        if self.normalizer is not None:
+            normalization = self.normalizer.normalize(
+                instruction,
+                modality="voice" if modality == "voice" else "text",
+                language_hint=language,
+                language_hint_authoritative=modality != "voice",
+            )
+            task.normalization = normalization
+            if normalization.review_status == "failed":
+                task.status = TaskStatus.FAILED
+                task.error_code = normalization.error_code or "normalization_failed"
+                task.updated_at = datetime.now(timezone.utc)
+                return self.registry.save(task)
+            if normalization.requires_confirmation:
+                task.status = TaskStatus.NEEDS_CLARIFICATION
+                task.clarification_question = _confirmation_question(normalization)
+                task.updated_at = datetime.now(timezone.utc)
+                return self.registry.save(task)
         self.registry.save(task)
         return self._interpret(task)
 
@@ -78,6 +109,10 @@ class TextTaskService:
             raise TaskNotFound(f"Task {task_id} was not found")
         if task.status != TaskStatus.NEEDS_CLARIFICATION:
             raise TaskStateConflict("Task is not waiting for clarification")
+        if task.normalization is not None and task.normalization.requires_confirmation:
+            raise TaskStateConflict(
+                "Confirm the English normalization before answering clarifications"
+            )
         if len(task.clarification_responses) >= MAX_CLARIFICATION_RESPONSES:
             raise TaskStateConflict("Task has reached its clarification limit")
         task.clarification_responses.append(response)
@@ -87,6 +122,40 @@ class TextTaskService:
         task.updated_at = datetime.now(timezone.utc)
         self.registry.save(task)
         return self._interpret(task)
+
+    def confirm_normalization(
+        self,
+        robot_id: str,
+        task_id: UUID,
+        canonical_english: str | None = None,
+    ) -> TaskRecord:
+        task = self._get_for_robot(robot_id, task_id)
+        normalization = task.normalization
+        if (
+            task.status != TaskStatus.NEEDS_CLARIFICATION
+            or normalization is None
+            or not normalization.requires_confirmation
+        ):
+            raise TaskStateConflict("Task is not waiting for normalization confirmation")
+        canonical = (canonical_english or normalization.canonical_english or "").strip()
+        if not canonical:
+            raise TaskStateConflict(
+                "No English normalization is available to confirm"
+            )
+        task.normalization = normalization.model_copy(
+            update={
+                "canonical_english": canonical,
+                "requires_confirmation": False,
+                "review_status": "accepted",
+                "notes": [*normalization.notes, "reviewer_confirmed"][:32],
+            }
+        )
+        task.status = TaskStatus.UNDERSTANDING
+        task.clarification_question = None
+        task.error_code = None
+        task.updated_at = datetime.now(timezone.utc)
+        self.registry.save(task)
+        return self._interpret(task, canonical)
 
     def approve(self, robot_id: str, task_id: UUID) -> TaskRecord:
         task = self._get_for_robot(robot_id, task_id)
@@ -111,13 +180,18 @@ class TextTaskService:
     def get(self, robot_id: str, task_id: UUID) -> TaskRecord:
         return self._get_for_robot(robot_id, task_id)
 
-    def _interpret(self, task: TaskRecord) -> TaskRecord:
+    def _interpret(
+        self,
+        task: TaskRecord,
+        instruction: str | None = None,
+    ) -> TaskRecord:
         task.status = TaskStatus.UNDERSTANDING
         task.updated_at = datetime.now(timezone.utc)
         self.registry.save(task)
+        interpretation_instruction = instruction or _instruction_for(task)
         try:
             interpretation = self.interpreter.interpret(
-                task.original_instruction,
+                interpretation_instruction,
                 task.clarification_responses,
             )
         except LLMProviderUnavailable:
@@ -189,3 +263,25 @@ class TextTaskService:
     def _check_robot(self, robot_id: str) -> None:
         if robot_id != self.robot_id:
             raise TaskNotFound(f"Robot {robot_id} was not found")
+
+
+def _instruction_for(task: TaskRecord) -> str:
+    normalization = task.normalization
+    if (
+        normalization is not None
+        and normalization.review_status == "accepted"
+        and normalization.canonical_english
+    ):
+        return normalization.canonical_english
+    return task.original_instruction
+
+
+def _confirmation_question(normalization: NormalizedInstruction) -> str:
+    language = normalization.detected_language or "unknown"
+    english = normalization.canonical_english or "(no English text available)"
+    return (
+        "Language detection or translation needs confirmation. "
+        f"Detected language: {language}. "
+        f"Suggested English: {english}. "
+        "Confirm or edit the English instruction before I continue."
+    )
