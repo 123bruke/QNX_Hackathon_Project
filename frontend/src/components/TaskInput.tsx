@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { TaskSubmissionClient } from '../services/taskSubmission';
 import type { TaskRecord, TaskStatus } from '../contracts/task';
 import { VoiceInput } from './VoiceInput';
+import { VoiceFeedback } from './VoiceFeedback';
+import type { SupportedTtsLanguage, VoiceFeedbackMessage } from '../services/voiceFeedback';
 
 interface TaskInputProps {
   apiBaseUrl: string;
@@ -31,6 +33,8 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
   const [task, setTask] = useState<TaskRecord | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [feedbackMessage, setFeedbackMessage] =
+    useState<VoiceFeedbackMessage | null>(null);
 
   useEffect(() => {
     setConfirmationText(
