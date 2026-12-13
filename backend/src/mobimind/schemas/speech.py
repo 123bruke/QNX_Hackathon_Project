@@ -24,3 +24,41 @@ class SpeechTranscription(ContractModel):
         if value.tzinfo is None or value.utcoffset() is None:
             raise ValueError("timestamp must include a timezone")
         return value
+
+
+class TextToSpeechRequest(ContractModel):
+    text: str = Field(min_length=1, max_length=4000)
+    language: str | None = None
+    voice: str | None = Field(default=None, max_length=128)
+    speaking_rate: float | None = Field(default=None, ge=0.25, le=4.0)
+    audio_format: str | None = None
+
+    @field_validator("text")
+    @classmethod
+    def text_must_contain_visible_content(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("text must contain visible content")
+        return value
+
+    @field_validator("language")
+    @classmethod
+    def language_must_be_supported(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        from mobimind.domain.languages import normalize_language_code
+
+        normalized = normalize_language_code(value)
+        if normalized is None:
+            raise ValueError("Unsupported language")
+        return normalized
+
+
+class TextToSpeechResponse(ContractModel):
+    text: str
+    language: str
+    voice: str
+    provider: str
+    model: str
+    audio_format: str
+    content_type: str
+    audio_base64: str
