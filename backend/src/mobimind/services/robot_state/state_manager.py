@@ -45,6 +45,7 @@ class RobotStateManager:
         self.future_tolerance_seconds = future_tolerance_seconds
         self._monotonic_clock = monotonic_clock
         self._utc_clock = utc_clock
+        self.tracking_provider = None
         self._stored: _StoredState | None = None
         self._lock = Lock()
 
@@ -123,11 +124,50 @@ class RobotStateManager:
             0.0, self._monotonic_clock() - stored.received_monotonic
         )
         is_fresh = age_seconds <= self.stale_after_seconds
+        message = stored.message.model_copy(deep=True) if is_fresh else None
+        if message is not None and self.tracking_provider is not None:
+            ground_truth = [
+                world_object.model_dump(by_alias=False)
+                for world_object in message.state.world.objects
+            ]
+            self.tracking_provider.update_ground_truth(ground_truth)
+            tracked_status = self.tracking_provider.status()
+            tracked_objects = []
+            for track in tracked_status["tracks"]:
+                estimate = track.get("worldEstimate")
+                position = None
+                source = None
+                quality = None
+                if isinstance(estimate, dict) and estimate.get("localizationValid"):
+                    position = estimate.get("position")
+                    source = estimate.get("localizationSource")
+                    quality = estimate.get("localizationQuality")
+                tracked_objects.append({
+                    "trackId": track["trackId"],
+                    "objectClass": track["objectClass"],
+                    "cameraId": track["cameraId"],
+                    "lifecycle": track["lifecycle"],
+                    "confidence": track["confidence"],
+                    "estimate": position,
+                    "localizationSource": source,
+                    "localizationQuality": quality,
+                })
+            message = message.model_copy(
+                update={
+                    "state": message.state.model_copy(
+                        update={
+                            "world": message.state.world.model_copy(
+                                update={"tracked_objects": tracked_objects}
+                            )
+                        }
+                    )
+                }
+            )
         return StateQueryResponse(
             robot_id=self.robot_id,
             status="connected" if is_fresh else "stale",
             age_ms=round(age_seconds * 1000),
             last_received_at=stored.received_at,
             last_sequence_number=stored.message.sequence_number,
-            message=stored.message.model_copy(deep=True) if is_fresh else None,
+            message=message,
         )

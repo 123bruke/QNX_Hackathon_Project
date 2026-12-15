@@ -8,6 +8,7 @@ import type { SupportedTtsLanguage, VoiceFeedbackMessage } from '../services/voi
 interface TaskInputProps {
   apiBaseUrl: string;
   robotId: string;
+  visible: boolean;
 }
 
 const TERMINAL_STATUSES: readonly TaskStatus[] = [
@@ -16,7 +17,7 @@ const TERMINAL_STATUSES: readonly TaskStatus[] = [
   'CANCELLED',
 ];
 
-export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
+export function TaskInput({ apiBaseUrl, robotId, visible }: TaskInputProps) {
   const client = useMemo(
     () => new TaskSubmissionClient({ apiBaseUrl, robotId }),
     [apiBaseUrl, robotId],
@@ -147,14 +148,27 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
   const canCancel =
     task !== null && !TERMINAL_STATUSES.includes(task.status) && task.status !== 'APPROVED';
 
+  if (!visible) return null;
+
   return (
     <section
       aria-label="Task submission"
-      className="fixed left-3 top-14 z-30 w-[min(26rem,calc(100vw-1.5rem))] overflow-hidden rounded-lg border border-slate-600/70 bg-[#101216]/95 text-slate-100 shadow-xl backdrop-blur"
+      className="fixed right-3 top-[5.5rem] z-30 flex max-h-[calc(100vh-7rem)] w-[min(22rem,calc(100vw-1.5rem))] flex-col overflow-y-auto rounded-2xl border border-slate-200 bg-white/95 text-slate-900 shadow-[0_20px_60px_rgba(0,0,0,0.22)] backdrop-blur-xl"
     >
-      <form onSubmit={submitInstruction} className="space-y-2 p-3">
-        <label htmlFor="task-instruction" className="block font-mono text-[10px] tracking-wider text-slate-300">
-          TEXT TASK
+      <header className="flex items-center gap-2.5 border-b border-slate-100 px-3 py-2.5">
+        <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 font-semibold text-slate-900">
+          M
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xs font-semibold text-slate-900">MobiMind assistant</h2>
+          <p className="text-[10px] text-slate-500">Send a task to your robot</p>
+        </div>
+        <span className="h-2 w-2 rounded-full bg-emerald-500" aria-label="Assistant ready" />
+      </header>
+
+      <form onSubmit={submitInstruction} className="space-y-2.5 p-3">
+        <label htmlFor="task-instruction" className="sr-only">
+          Task instruction
         </label>
         <textarea
           id="task-instruction"
@@ -166,9 +180,9 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
             setInstructionLanguage(null);
           }}
           maxLength={4000}
-          rows={3}
-          placeholder="Describe a pick-and-place task in your language"
-          className="w-full resize-y rounded border border-slate-600 bg-[#191c22] p-2 text-sm text-white outline-none focus:border-cyan-400"
+          rows={2}
+          placeholder="Message MobiMind…"
+          className="w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:border-slate-400"
         />
         <VoiceInput
           apiBaseUrl={apiBaseUrl}
@@ -181,14 +195,14 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
         <button
           type="submit"
           disabled={busy || !instruction.trim()}
-          className="rounded border border-cyan-500/60 bg-cyan-950/70 px-3 py-1.5 font-mono text-[10px] tracking-wide text-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-black px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-400"
         >
-          {busy ? 'UNDERSTANDING…' : 'INTERPRET TASK'}
+          {busy ? 'Preparing task…' : 'Send task'}
         </button>
       </form>
 
       {error && (
-        <p role="alert" className="border-t border-slate-700 px-3 py-2 text-xs text-rose-300">
+        <p role="alert" className="border-t border-slate-100 px-3 py-2 text-xs text-rose-700">
           {error}
         </p>
       )}
@@ -203,18 +217,18 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
       </div>
 
       {task && (
-        <div className="max-h-[45vh] space-y-2 overflow-y-auto border-t border-slate-700 p-3 text-xs">
+        <div className="max-h-[42vh] space-y-2 overflow-y-auto border-t border-slate-100 p-3 text-xs">
           <div className="flex items-center justify-between gap-2">
             <strong className="font-mono tracking-wide">{task.status.replaceAll('_', ' ')}</strong>
-            <span className="text-[10px] text-slate-400">{task.taskId.slice(0, 8)}</span>
+            <span className="text-[10px] text-slate-500">{task.taskId.slice(0, 8)}</span>
           </div>
-          <p dir="auto" className="whitespace-pre-wrap break-words text-slate-300">
+          <p dir="auto" className="whitespace-pre-wrap break-words text-slate-700">
             {task.originalInstruction}
           </p>
 
           {task.normalization && (
-            <div className="space-y-1 rounded border border-slate-700 bg-black/20 p-2">
-              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-400">
+            <div className="space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-2">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[10px] text-slate-500">
                 <span>
                   NORMALIZED ·{' '}
                   {task.normalization.detectedLanguage ?? 'language unknown'} ·{' '}
@@ -222,11 +236,11 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
                 </span>
                 <span>{task.normalization.reviewStatus.replaceAll('_', ' ')}</span>
               </div>
-              <p dir="auto" className="whitespace-pre-wrap break-words text-slate-100">
+              <p dir="auto" className="whitespace-pre-wrap break-words text-slate-900">
                 {task.normalization.canonicalEnglish ??
                   'No English normalization available'}
               </p>
-              <p className="break-words text-[10px] text-slate-400">
+              <p className="break-words text-[10px] text-slate-500">
                 {task.normalization.detectionProvider ?? 'no detector'}/
                 {task.normalization.detectionModel ?? 'n/a'} →{' '}
                 {task.normalization.translationProvider ?? 'no translator'}/
@@ -235,12 +249,12 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
                   ` · ${Math.round(task.normalization.detectionConfidence * 100)}%`}
               </p>
               {task.normalization.notes.length > 0 && (
-                <p className="break-words text-[10px] text-amber-300">
+                <p className="break-words text-[10px] text-amber-700">
                   {task.normalization.notes.join(' · ')}
                 </p>
               )}
               {task.normalization.errorCode && (
-                <p className="text-[10px] text-rose-300">
+                <p className="text-[10px] text-rose-700">
                   {task.normalization.errorCode.replaceAll('_', ' ')}
                 </p>
               )}
@@ -248,8 +262,8 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
           )}
 
           {task.normalization?.requiresConfirmation && (
-            <div className="space-y-2 rounded border border-amber-500/50 bg-amber-950/20 p-2">
-              <p className="text-[10px] text-amber-200">
+            <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-2">
+              <p className="text-[10px] text-amber-900">
                 Review the original text and the English normalization. Correct the
                 English if needed, then confirm before the task is interpreted.
               </p>
@@ -260,13 +274,13 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
                 maxLength={4000}
                 rows={2}
                 aria-label="English normalization"
-                className="w-full rounded border border-amber-500/40 bg-[#191c22] p-2 text-sm outline-none focus:border-amber-400"
+                className="w-full rounded-lg border border-slate-200 bg-white p-2 text-sm text-slate-900 outline-none focus:border-slate-400"
               />
               <button
                 type="button"
                 disabled={busy || !confirmationText.trim()}
                 onClick={confirmNormalization}
-                className="rounded border border-amber-500/60 px-3 py-1 font-mono text-[10px] text-amber-100 disabled:opacity-50"
+                className="rounded-lg bg-black px-3 py-1.5 text-[10px] font-medium text-white disabled:opacity-50"
               >
                 CONFIRM ENGLISH
               </button>
@@ -277,7 +291,7 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
             task.clarificationQuestion &&
             !task.normalization?.requiresConfirmation && (
             <form onSubmit={submitClarification} className="space-y-2">
-              <p dir="auto" className="text-amber-200">{task.clarificationQuestion}</p>
+              <p dir="auto" className="text-amber-800">{task.clarificationQuestion}</p>
               <textarea
                 dir="auto"
                 value={clarification}
@@ -285,12 +299,12 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
                 maxLength={2000}
                 rows={2}
                 aria-label="Clarification response"
-                className="w-full rounded border border-slate-600 bg-[#191c22] p-2 text-sm outline-none focus:border-cyan-400"
+                className="w-full rounded-lg border border-slate-200 bg-white p-2 text-sm text-slate-900 outline-none focus:border-slate-400"
               />
               <button
                 type="submit"
                 disabled={busy || !clarification.trim()}
-                className="rounded border border-amber-500/60 px-3 py-1 font-mono text-[10px] disabled:opacity-50"
+                className="rounded-lg bg-black px-3 py-1.5 text-[10px] font-medium text-white disabled:opacity-50"
               >
                 SEND CLARIFICATION
               </button>
@@ -298,25 +312,25 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
           )}
 
           {task.plan && (
-            <div className="space-y-2 rounded border border-slate-700 bg-black/20 p-2">
+            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-2">
               <div>
-                <span className="text-slate-400">TARGET · </span>
+                <span className="text-slate-500">TARGET · </span>
                 {task.plan.targetObject.name} — {task.plan.targetObject.description}
                 {task.plan.targetObject.color && ` · ${task.plan.targetObject.color}`}
                 {task.plan.targetObject.objectClass && ` · ${task.plan.targetObject.objectClass}`}
               </div>
               <div>
-                <span className="text-slate-400">DESTINATION · </span>
+                <span className="text-slate-500">DESTINATION · </span>
                 {task.plan.destinationObject.name} — {task.plan.destinationObject.description}
                 {task.plan.destinationObject.color && ` · ${task.plan.destinationObject.color}`}
                 {task.plan.destinationObject.objectClass &&
                   ` · ${task.plan.destinationObject.objectClass}`}
               </div>
               <div>
-                <span className="text-slate-400">ACTIONS · </span>
+                <span className="text-slate-500">ACTIONS · </span>
                 {task.plan.requestedActions.join(', ')}
               </div>
-              <ol className="list-inside list-decimal space-y-1 text-slate-300">
+              <ol className="list-inside list-decimal space-y-1 text-slate-700">
                 {task.plan.orderedSteps.map((step, index) => (
                   <li key={`${step.action}-${index}`} dir="auto">
                     {step.description}
@@ -327,7 +341,7 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
           )}
 
           {task.errorCode && (
-            <p role="status" className="text-rose-300">
+            <p role="status" className="text-rose-700">
               Task was not prepared: {task.errorCode.replaceAll('_', ' ')}
             </p>
           )}
@@ -338,7 +352,7 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
                 type="button"
                 disabled={busy}
                 onClick={() => void runRequest(() => client.approve(task.taskId))}
-                className="rounded border border-emerald-500/60 px-3 py-1 font-mono text-[10px] text-emerald-200 disabled:opacity-50"
+                className="rounded-lg bg-black px-3 py-1.5 text-[10px] font-medium text-white disabled:opacity-50"
               >
                 APPROVE PLAN
               </button>
@@ -348,16 +362,57 @@ export function TaskInput({ apiBaseUrl, robotId }: TaskInputProps) {
                 type="button"
                 disabled={busy}
                 onClick={() => void runRequest(() => client.cancel(task.taskId))}
-                className="rounded border border-rose-500/60 px-3 py-1 font-mono text-[10px] text-rose-200 disabled:opacity-50"
+                className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-[10px] font-medium text-rose-700 disabled:opacity-50"
               >
                 CANCEL TASK
               </button>
             )}
           </div>
           {task.status === 'APPROVED' && (
-            <p role="status" className="text-emerald-200">
-              Plan approved. No robot movement is started in this phase.
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p role="status" className="text-emerald-800">
+                Plan approved. Start autonomous execution only after authorization.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void runRequest(async () => {
+                    await client.execute(task.taskId);
+                    return await client.workflow(task.taskId).then((workflow) =>
+                      ({
+                        ...task,
+                        status: workflow.status === 'SUCCEEDED'
+                          ? 'SUCCEEDED'
+                          : workflow.status === 'FAILED'
+                            ? 'FAILED'
+                            : 'RUNNING',
+                        errorCode:
+                          typeof workflow.errorCode === 'string'
+                            ? workflow.errorCode
+                            : null,
+                      }) as typeof task,
+                    );
+                  });
+                }}
+                className="rounded-lg bg-black px-3 py-1.5 text-[10px] font-medium text-white disabled:opacity-50"
+              >
+                START EXECUTION
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  void runRequest(async () => {
+                    await client.pause(task.taskId);
+                    return task;
+                  });
+                }}
+                className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[10px] font-medium text-amber-800 disabled:opacity-50"
+              >
+                PAUSE
+              </button>
+            </div>
           )}
         </div>
       )}

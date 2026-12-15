@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import base64
+import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -9,12 +12,14 @@ from mobimind.adapters.speech.translation_provider import (
     GlossaryTranslationProvider,
 )
 from mobimind.adapters.speech.tts_provider import (
+    SystemVoiceTextToSpeechProvider,
     TextToSpeechProvider,
+    create_tts_provider,
     TtsTimeout,
     TtsUnavailable,
     TtsUnsupportedLanguage,
 )
-from mobimind.core.config import TextToSpeechSettings
+from mobimind.core.config import TextToSpeechSettings, load_tts_settings
 from mobimind.main import create_app
 from mobimind.services.robot_state.state_manager import RobotStateManager
 from mobimind.services.speech.synthesis import SpeechSynthesisService
@@ -174,3 +179,57 @@ def test_backend_synthesis_endpoint_returns_base64_audio_and_text() -> None:
     assert body["text"] == "Instruction received."
     assert body["language"] == "en"
     assert body["audioBase64"] == "ZmFrZS1hdWRpbw=="
+
+
+def test_system_voice_provider_creates_local_wav(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    voice = SimpleNamespace(id="english-voice", name="English", languages=[b"\x05en-us"])
+    captured: dict[str, object] = {}
+
+    class FakeEngine:
+        def getProperty(self, name: str):
+            assert name == "voices"
+            return [voice]
+
+        def setProperty(self, name: str, value: object) -> None:
+            captured[name] = value
+
+        def save_to_file(self, text: str, filename: str) -> None:
+            captured["text"] = text
+            Path(filename).write_bytes(b"local-wav")
+
+        def runAndWait(self) -> None:
+            return None
+
+        def stop(self) -> None:
+            return None
+
+    monkeypatch.setitem(
+        sys.modules,
+        "pyttsx3",
+        SimpleNamespace(init=lambda: FakeEngine()),
+    )
+    provider = SystemVoiceTextToSpeechProvider(TextToSpeechSettings())
+
+    result = provider.synthesize(
+        "Move the box.",
+        language="en",
+        voice="",
+        speaking_rate=1.0,
+        audio_format="wav",
+        timeout_seconds=5,
+    )
+
+    assert result.audio == b"local-wav"
+    assert result.content_type == "audio/wav"
+    assert result.voice == "English"
+    assert captured["voice"] == "english-voice"
+
+
+def test_local_tts_is_the_default_provider() -> None:
+    settings = load_tts_settings({})
+
+    assert settings.provider == "pyttsx3"
+    assert settings.audio_format == "wav"
+    assert isinstance(create_tts_provider(settings), SystemVoiceTextToSpeechProvider)

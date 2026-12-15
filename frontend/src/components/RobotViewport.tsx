@@ -74,14 +74,26 @@ import { HoldAction, RemoteController } from './RemoteController';
 import { TaskInput } from './TaskInput';
 import { VoiceFeedback } from './VoiceFeedback';
 import type { VoiceFeedbackMessage } from '../services/voiceFeedback';
+import { RemoteControlPoller } from '../services/remoteControl';
+import type { RemoteControlEvent } from '../services/remoteControl';
+import {
+  CameraFrameProvider,
+  CameraFrameQueue,
+  type CameraDebugStatus,
+} from '../services/cameraFrameProvider';
 
 const MAP_ORTHO_HALF_H = 1.85; // Tighter high-top framing for high-accuracy LiDAR & object visibility
 const LIVE_LIDAR_RAYS = 72;
 const LIDAR_MAX_RANGE = 11.0;
 const MOBIMIND_API_BASE_URL =
-  import.meta.env.VITE_MOBIMIND_API_URL?.trim() || 'http://127.0.0.1:8000';
+  import.meta.env.VITE_MOBIMIND_API_URL?.trim() ||
+  (import.meta.env.DEV ? '' : 'http://127.0.0.1:8000');
 const MOBIMIND_ROBOT_ID =
   import.meta.env.VITE_MOBIMIND_ROBOT_ID?.trim() || DEFAULT_ROBOT_ID;
+const CAMERA_CAPTURE_HZ = Math.max(
+  1,
+  Math.min(30, Number(import.meta.env.VITE_MOBIMIND_CAMERA_CAPTURE_HZ || 10)),
+);
 
 const _pinchWorld = new THREE.Vector3();
 
@@ -90,6 +102,69 @@ interface LiveSweepSample {
   z: number;
   dist: number;
   angle: number;
+}
+
+interface ModelPrediction {
+  frameId: string;
+  cameraId: string;
+  objectClass: string;
+  confidence: number;
+  bbox: {
+    xMin: number;
+    yMin: number;
+    xMax: number;
+    yMax: number;
+  };
+  imageWidth: number;
+  imageHeight: number;
+}
+
+interface TrackedObject {
+  trackId: string;
+  objectClass: string;
+  confidence: number;
+  bbox: { xMin: number; yMin: number; xMax: number; yMax: number };
+  cameraId: string;
+  imageWidth: number;
+  imageHeight: number;
+  lifecycle: 'OBSERVED' | 'TRACKED' | 'STALE' | 'LOST' | 'PICKED' | 'PLACED';
+}
+
+interface NavigationStatus {
+  active: boolean;
+  status: 'active' | 'inactive';
+  target: { x: number; z: number } | null;
+  route: { x: number; z: number }[];
+  selectedTrajectory: { x: number; z: number; heading?: number }[];
+  detectedObstacles: { x: number; z: number; radius: number }[];
+  planningMs: number;
+  replans: number;
+  reason: string | null;
+}
+
+interface ManipulationStatus {
+  active: boolean;
+  stage: string;
+  reason: string | null;
+  heldObjectId: string | null;
+  placementVerified: boolean;
+  trajectory: { J1: number; J2: number; J3: number; J4: number; J5: number; G: number }[];
+}
+
+interface EnergyStatus {
+  state: 'NORMAL' | 'CHARGE_REQUIRED' | 'PAUSING_TASK' | 'NAVIGATING_TO_STATION' |
+    'APPROACHING_DOCK' | 'VERIFYING_DOCK' | 'CHARGING' | 'CHARGE_COMPLETE' |
+    'UNDOCKING' | 'RESUMING_TASK' | 'CHARGE_FAULT';
+  reason: string | null;
+  lowBatteryPercent: number;
+  criticalBatteryPercent: number;
+  resumeChargePercent: number;
+  telemetryStale: boolean;
+  dockingVerified: boolean;
+  lastValidBattery: {
+    percent: number;
+    charging: boolean;
+  } | null;
 }
 
 export function RobotViewport() {
@@ -103,12 +178,61 @@ export function RobotViewport() {
   const [backendSyncStatus, setBackendSyncStatus] =
     useState<RobotStateSyncStatus>({ status: 'connecting' });
   const [controlMode, setControlMode] = useState<ControlMode>('MANUAL');
+  const [phoneRemoteConnected, setPhoneRemoteConnected] = useState(false);
+  const [phoneRemoteError, setPhoneRemoteError] = useState<string | null>(null);
   const [robotFeedbackMessage, setRobotFeedbackMessage] =
     useState<VoiceFeedbackMessage | null>(null);
   const lowBatteryFeedbackRef = useRef(false);
   const chargingFeedbackRef = useRef(false);
   const [lastCommandStatus, setLastCommandStatus] = useState<string | null>(null);
+  const [cameraDebugStatus, setCameraDebugStatus] =
+    useState<CameraDebugStatus>({
+      availableCameraIds: [],
+      selectedCameraId: 'front',
+      captureStatus: 'idle',
+      frameFreshnessMs: null,
+      width: null,
+      height: null,
+      queuedFrames: 0,
+      transportError: null,
+      frameSource: 'three-webgl-existing-camera',
+      transportStatus: 'disconnected',
+    });
   const stateRef = useRef<RobotMotionState>(motionState);
+  const modelPredictionsRef = useRef<ModelPrediction[]>([]);
+  const trackedObjectsRef = useRef<TrackedObject[]>([]);
+  const detectionDisplayStatusRef = useRef<'waiting' | 'live' | 'error'>('waiting');
+  const navigationStatusRef = useRef<NavigationStatus>({
+    active: false,
+    status: 'inactive',
+    target: null,
+    route: [],
+    selectedTrajectory: [],
+    detectedObstacles: [],
+    planningMs: 0,
+    replans: 0,
+    reason: null,
+  });
+  const [manipulationStatus, setManipulationStatus] =
+    useState<ManipulationStatus>({
+      active: false,
+      stage: 'IDLE',
+      reason: null,
+      heldObjectId: null,
+      placementVerified: false,
+      trajectory: [],
+    });
+  const [energyStatus, setEnergyStatus] =
+    useState<EnergyStatus>({
+      state: 'NORMAL',
+      reason: null,
+      lowBatteryPercent: 20,
+      criticalBatteryPercent: 10,
+      resumeChargePercent: 80,
+      telemetryStale: false,
+      dockingVerified: false,
+      lastValidBattery: null,
+    });
   const controlModeRef = useRef<ControlMode>('MANUAL');
   const pendingControlModeRef = useRef<ControlMode | null>(null);
   const backendStateFreshRef = useRef(false);
@@ -239,11 +363,11 @@ export function RobotViewport() {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.96;
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
+      Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1.5 : 2),
     );
     renderer.setSize(width, height);
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -296,8 +420,8 @@ export function RobotViewport() {
     const keyLight = new THREE.DirectionalLight(0xfffaf0, 1.04);
     keyLight.position.set(4.5, 9.5, 8.5);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.width = 1024;
-    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.mapSize.width = isSoftwareGl ? 1024 : 2048;
+    keyLight.shadow.mapSize.height = isSoftwareGl ? 1024 : 2048;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 26;
     keyLight.shadow.camera.left = -10;
@@ -329,6 +453,164 @@ export function RobotViewport() {
     robot.group.rotation.y = robotPose.heading;
     robot.setStatusBeacon('ok');
     scene.add(robot.group);
+
+    const cameraFrameProvider = new CameraFrameProvider({
+      robotId: MOBIMIND_ROBOT_ID,
+      renderer,
+      scene,
+      getSelectedCamera: () => stateRef.current.activeCam,
+      getCamera: (cameraId) =>
+        cameraId === 'security'
+          ? warehouse.securityCam
+          : robot.cameras[cameraId],
+      availableCameraIds: [
+        'front',
+        'frontLeft',
+        'left',
+        'rearLeft',
+        'rear',
+        'rearRight',
+        'right',
+        'frontRight',
+        'gripper',
+        'security',
+      ],
+      width: 640,
+      height: 360,
+      jpegQuality: 0.8,
+      onStatus: (status) => setCameraDebugStatus(status),
+    });
+    let queuedFrames = 0;
+    let transportStatus: CameraDebugStatus['transportStatus'] = 'disconnected';
+    let transportError: string | null = null;
+    const cameraFrameQueue = new CameraFrameQueue({
+      apiBaseUrl: MOBIMIND_API_BASE_URL,
+      robotId: MOBIMIND_ROBOT_ID,
+      maxFrames: 3,
+      onStatus: (status) => {
+        queuedFrames = status.queuedFrames;
+        transportStatus = status.transportStatus;
+        transportError = status.transportError;
+        setCameraDebugStatus((previous) => ({
+          ...previous,
+          queuedFrames,
+          transportStatus,
+          transportError,
+        }));
+      },
+    });
+    const cameraStatusInterval = window.setInterval(() => {
+      cameraFrameProvider.reportStatus({
+        queuedFrames,
+        transportStatus,
+        transportError,
+      });
+    }, 500);
+    const detectionStatusInterval = window.setInterval(() => {
+      const cameraId = stateRef.current.activeCam;
+      void fetch(
+        `${MOBIMIND_API_BASE_URL}/api/v1/robots/${encodeURIComponent(MOBIMIND_ROBOT_ID)}/detections?camera_id=${encodeURIComponent(cameraId)}`,
+      )
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body: {
+          latest?: Record<string, {
+            detections?: ModelPrediction[];
+          }>;
+        } | null) => {
+          if (stateRef.current.activeCam !== cameraId) return;
+          if (!body?.latest) {
+            modelPredictionsRef.current = [];
+            detectionDisplayStatusRef.current = 'waiting';
+            return;
+          }
+          const cameraResult = body.latest[cameraId];
+          modelPredictionsRef.current = cameraResult?.detections ?? [];
+          detectionDisplayStatusRef.current = cameraResult ? 'live' : 'waiting';
+        })
+        .catch(() => {
+          if (stateRef.current.activeCam !== cameraId) return;
+          modelPredictionsRef.current = [];
+          detectionDisplayStatusRef.current = 'error';
+        });
+    }, 500);
+    const trackingStatusInterval = window.setInterval(() => {
+      const cameraId = stateRef.current.activeCam;
+      void fetch(
+        `${MOBIMIND_API_BASE_URL}/api/v1/robots/${encodeURIComponent(MOBIMIND_ROBOT_ID)}/tracks?camera_id=${encodeURIComponent(cameraId)}`,
+      )
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body: { tracks?: TrackedObject[] } | null) => {
+          if (stateRef.current.activeCam !== cameraId) return;
+          trackedObjectsRef.current =
+            body?.tracks?.filter((track) => track.cameraId === cameraId) ?? [];
+        })
+        .catch(() => {
+          if (stateRef.current.activeCam !== cameraId) return;
+          trackedObjectsRef.current = [];
+        });
+    }, 500);
+    const navigationStatusInterval = window.setInterval(() => {
+      void fetch(
+        `${MOBIMIND_API_BASE_URL}/api/v1/robots/${encodeURIComponent(MOBIMIND_ROBOT_ID)}/navigation/status`,
+      )
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body: NavigationStatus | null) => {
+          if (body) navigationStatusRef.current = body;
+        })
+        .catch(() => undefined);
+    }, 500);
+    const manipulationStatusInterval = window.setInterval(() => {
+      void fetch(
+        `${MOBIMIND_API_BASE_URL}/api/v1/robots/${encodeURIComponent(MOBIMIND_ROBOT_ID)}/manipulation/status`,
+      )
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body: ManipulationStatus | null) => {
+          if (body) setManipulationStatus(body);
+        })
+        .catch(() => undefined);
+    }, 500);
+    const energyStatusInterval = window.setInterval(() => {
+      void fetch(
+        `${MOBIMIND_API_BASE_URL}/api/v1/robots/${encodeURIComponent(MOBIMIND_ROBOT_ID)}/energy/status`,
+      )
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body: EnergyStatus | null) => {
+          if (!body) return;
+          setEnergyStatus(body);
+          if (body.state === 'CHARGE_REQUIRED' && !lowBatteryFeedbackRef.current) {
+            lowBatteryFeedbackRef.current = true;
+            setRobotFeedbackMessage({
+              text: 'Low battery. Pausing autonomous work and navigating to the charging station.',
+              language: 'en',
+            });
+          }
+          if (body.state === 'CHARGING' && !chargingFeedbackRef.current) {
+            chargingFeedbackRef.current = true;
+            setRobotFeedbackMessage({
+              text: 'Dock verified. Charging has started.',
+              language: 'en',
+            });
+          }
+          if (body.state === 'CHARGE_COMPLETE') {
+            chargingFeedbackRef.current = false;
+            setRobotFeedbackMessage({
+              text: 'Charging complete. Undocking and checking task resumption.',
+              language: 'en',
+            });
+          }
+          if (body.state === 'CHARGE_FAULT') {
+            setRobotFeedbackMessage({
+              text: `Charging fault: ${body.reason ?? 'dock or battery verification failed'}.`,
+              language: 'en',
+            });
+          }
+        })
+        .catch(() => undefined);
+      void fetch(
+        `${MOBIMIND_API_BASE_URL}/api/v1/robots/${encodeURIComponent(MOBIMIND_ROBOT_ID)}/energy/update`,
+        { method: 'POST' },
+      ).catch(() => undefined);
+    }, 500);
 
     // High-Top Overhead Camera fixed above the car moving 1:1 with car location
     const mapAspect = 332 / 188;
@@ -981,6 +1263,9 @@ export function RobotViewport() {
       ctx.restore();
     };
 
+    let lastCameraCaptureMs = 0;
+    let cameraCaptureInFlight = false;
+
     const renderAllViewports = () => {
       const viewW = container.clientWidth || window.innerWidth;
       const viewH = container.clientHeight || window.innerHeight;
@@ -1024,6 +1309,67 @@ export function RobotViewport() {
         if (miniCtx && isNight) {
           applyNightVisionFilter(miniCtx, miniCanvas.width, miniCanvas.height);
         }
+        if (miniCtx) {
+          const predictions = modelPredictionsRef.current;
+          miniCtx.save();
+          miniCtx.strokeStyle = '#22d3ee';
+          miniCtx.fillStyle = '#22d3ee';
+          miniCtx.lineWidth = 1.5;
+          miniCtx.font = 'bold 9px ui-monospace, monospace';
+          for (const prediction of predictions) {
+            if (prediction.cameraId !== camKey) continue;
+            const sx = miniCanvas.width / prediction.imageWidth;
+            const sy = miniCanvas.height / prediction.imageHeight;
+            const x = Math.max(0, prediction.bbox.xMin * sx);
+            const y = Math.max(0, prediction.bbox.yMin * sy);
+            const right = Math.min(miniCanvas.width, prediction.bbox.xMax * sx);
+            const bottom = Math.min(miniCanvas.height, prediction.bbox.yMax * sy);
+            miniCtx.strokeRect(x, y, Math.max(1, right - x), Math.max(1, bottom - y));
+            const label = `${prediction.objectClass} ${(prediction.confidence * 100).toFixed(0)}%`;
+            const labelWidth = miniCtx.measureText(label).width + 6;
+            miniCtx.fillStyle = 'rgba(8, 145, 178, 0.88)';
+            miniCtx.fillRect(x, Math.max(0, y - 12), labelWidth, 12);
+            miniCtx.fillStyle = '#ecfeff';
+            miniCtx.fillText(label, x + 3, Math.max(9, y - 3));
+            miniCtx.fillStyle = '#22d3ee';
+          }
+          for (const track of trackedObjectsRef.current) {
+            if (track.cameraId !== camKey) continue;
+            const sx = miniCanvas.width / track.imageWidth;
+            const sy = miniCanvas.height / track.imageHeight;
+            const x = track.bbox.xMin * sx;
+            const y = track.bbox.yMin * sy;
+            const right = track.bbox.xMax * sx;
+            const bottom = track.bbox.yMax * sy;
+            miniCtx.strokeStyle =
+              track.lifecycle === 'LOST'
+                ? '#f87171'
+                : track.lifecycle === 'STALE'
+                  ? '#fbbf24'
+                  : '#4ade80';
+            miniCtx.setLineDash([4, 3]);
+            miniCtx.strokeRect(x, y, right - x, bottom - y);
+            miniCtx.setLineDash([]);
+            const label = `${track.objectClass} T-${track.trackId.split('-track-').pop()} ${track.lifecycle}`;
+            miniCtx.fillStyle = 'rgba(20, 83, 45, 0.88)';
+            miniCtx.fillRect(x, bottom + 1, miniCtx.measureText(label).width + 6, 11);
+            miniCtx.fillStyle = '#dcfce7';
+            miniCtx.fillText(label, x + 3, bottom + 9);
+          }
+          const statusLabel = detectionDisplayStatusRef.current === 'error'
+            ? 'YOLO OFFLINE'
+            : detectionDisplayStatusRef.current === 'waiting'
+              ? 'YOLO WAITING'
+              : `YOLO ${predictions.length} DETECTED`;
+          const statusWidth = miniCtx.measureText(statusLabel).width + 8;
+          miniCtx.fillStyle = detectionDisplayStatusRef.current === 'live'
+            ? 'rgba(20, 83, 45, 0.9)'
+            : 'rgba(15, 23, 42, 0.9)';
+          miniCtx.fillRect(miniCanvas.width - statusWidth - 4, 4, statusWidth, 14);
+          miniCtx.fillStyle = '#ecfeff';
+          miniCtx.fillText(statusLabel, miniCanvas.width - statusWidth, 14);
+          miniCtx.restore();
+        }
       }
 
       // 2. High-Resolution Overhead Camera + Real-Time LiDAR Scan Monitor
@@ -1042,7 +1388,73 @@ export function RobotViewport() {
         const mapCtx = blitRegionToCanvas(mapCanvas, topMapCam, mw, mh);
         if (mapCtx) {
           drawVirtualSlamOverlay(mapCtx, mapCanvas.width, mapCanvas.height);
+          const nav = navigationStatusRef.current;
+          const toScreenX = (x: number) =>
+            ((x + 9) / 18) * mapCanvas.width;
+          const toScreenZ = (z: number) =>
+            ((z + 7) / 14) * mapCanvas.height;
+          mapCtx.save();
+          mapCtx.strokeStyle = '#22d3ee';
+          mapCtx.lineWidth = 2;
+          mapCtx.beginPath();
+          nav.route.forEach((point, index) => {
+            const x = toScreenX(point.x);
+            const y = toScreenZ(point.z);
+            if (index === 0) mapCtx.moveTo(x, y);
+            else mapCtx.lineTo(x, y);
+          });
+          mapCtx.stroke();
+          mapCtx.strokeStyle = '#facc15';
+          mapCtx.setLineDash([5, 3]);
+          mapCtx.beginPath();
+          nav.selectedTrajectory.forEach((point, index) => {
+            const x = toScreenX(point.x);
+            const y = toScreenZ(point.z);
+            if (index === 0) mapCtx.moveTo(x, y);
+            else mapCtx.lineTo(x, y);
+          });
+          mapCtx.stroke();
+          mapCtx.setLineDash([]);
+          mapCtx.fillStyle = '#f87171';
+          for (const obstacle of nav.detectedObstacles) {
+            mapCtx.beginPath();
+            mapCtx.arc(
+              toScreenX(obstacle.x),
+              toScreenZ(obstacle.z),
+              Math.max(3, obstacle.radius / 18 * mapCanvas.width),
+              0,
+              Math.PI * 2,
+            );
+            mapCtx.fill();
+          }
+          if (nav.target) {
+            mapCtx.strokeStyle = '#4ade80';
+            mapCtx.lineWidth = 2;
+            mapCtx.beginPath();
+            mapCtx.arc(
+              toScreenX(nav.target.x),
+              toScreenZ(nav.target.z),
+              7,
+              0,
+              Math.PI * 2,
+            );
+            mapCtx.stroke();
+          }
+          mapCtx.restore();
         }
+      }
+
+      const nowMs = performance.now();
+      if (
+        !cameraCaptureInFlight &&
+        nowMs - lastCameraCaptureMs >= 1000 / CAMERA_CAPTURE_HZ
+      ) {
+        lastCameraCaptureMs = nowMs;
+        cameraCaptureInFlight = true;
+        void cameraFrameProvider.capture().then((frame) => {
+          cameraCaptureInFlight = false;
+          if (frame) cameraFrameQueue.enqueue(frame);
+        });
       }
 
       // Restore authentic room lighting before rendering main 3D warehouse viewport
@@ -1589,6 +2001,14 @@ export function RobotViewport() {
         });
       }
       statePublisher.stop();
+      window.clearInterval(cameraStatusInterval);
+      window.clearInterval(detectionStatusInterval);
+      window.clearInterval(trackingStatusInterval);
+      window.clearInterval(navigationStatusInterval);
+      window.clearInterval(manipulationStatusInterval);
+      window.clearInterval(energyStatusInterval);
+      cameraFrameQueue.stop();
+      cameraFrameProvider.dispose();
       wakeupRef.current = null;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
@@ -1790,6 +2210,98 @@ export function RobotViewport() {
     wakeupRef.current?.();
   }, [requestManualTakeover, updateMotionState]);
 
+  useEffect(() => {
+    let phoneWasConnected = false;
+    const releaseRemoteControls = () => {
+      handleWheelDrive(0);
+      handleEndHold();
+    };
+    const applyRemoteCommand = (command: RemoteControlEvent) => {
+      switch (command.kind) {
+        case 'drive':
+          handleWheelDrive(command.direction);
+          break;
+        case 'steer':
+          handleSteer(command.direction);
+          break;
+        case 'stop':
+          handleEmergencyStop();
+          break;
+        case 'joint_hold_start':
+          handleStartHold({
+            type: 'joint',
+            joint: command.joint,
+            dir: command.direction,
+          });
+          break;
+        case 'security_hold_start':
+          handleStartHold({
+            type: 'security',
+            axis: command.axis,
+            dir: command.direction,
+          });
+          break;
+        case 'hold_end':
+          handleEndHold();
+          break;
+        case 'select_joint':
+          handleSelectJoint(command.joint);
+          break;
+        case 'select_camera':
+          handleSelectCamera(command.camera);
+          break;
+        case 'toggle_headlights':
+          handleToggleHeadlights();
+          break;
+        case 'toggle_room_lights':
+          handleToggleRoomLights();
+          break;
+        case 'toggle_lidar':
+          handleToggleLidar();
+          break;
+        case 'reset_home':
+          handleResetHome();
+          break;
+        case 'heartbeat':
+          break;
+      }
+    };
+    const poller = new RemoteControlPoller({
+      apiBaseUrl: MOBIMIND_API_BASE_URL,
+      robotId: MOBIMIND_ROBOT_ID,
+      onCommand: applyRemoteCommand,
+      onConnection: (connected) => {
+        setPhoneRemoteConnected(connected);
+        if (connected) {
+          setPhoneRemoteError(null);
+        } else if (phoneWasConnected) {
+          releaseRemoteControls();
+        }
+        phoneWasConnected = connected;
+      },
+      onError: (error) => {
+        setPhoneRemoteError(error.message);
+        setPhoneRemoteConnected(false);
+        if (phoneWasConnected) releaseRemoteControls();
+        phoneWasConnected = false;
+      },
+    });
+    poller.start();
+    return () => poller.stop();
+  }, [
+    handleEmergencyStop,
+    handleEndHold,
+    handleResetHome,
+    handleSelectCamera,
+    handleSelectJoint,
+    handleStartHold,
+    handleSteer,
+    handleToggleHeadlights,
+    handleToggleLidar,
+    handleToggleRoomLights,
+    handleWheelDrive,
+  ]);
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#dce2e8]">
       <div
@@ -1800,9 +2312,35 @@ export function RobotViewport() {
       <TaskInput
         apiBaseUrl={MOBIMIND_API_BASE_URL}
         robotId={MOBIMIND_ROBOT_ID}
+        visible={!motionState.controlsHidden}
       />
+      <button
+        type="button"
+        aria-label={
+          motionState.controlsHidden
+            ? 'Show task sender and robot controller'
+            : 'Hide task sender and robot controller'
+        }
+        aria-expanded={!motionState.controlsHidden}
+        title={
+          phoneRemoteError ??
+          (phoneRemoteConnected
+            ? 'Android remote is connected'
+            : 'Android remote is ready at /remote')
+        }
+        onClick={handleToggleHideControls}
+        className="fixed right-3 top-14 z-30 flex h-8 items-center gap-2 rounded-xl border border-slate-800 bg-black px-3 text-[10px] font-semibold tracking-wide text-white shadow-lg hover:bg-slate-800"
+      >
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${
+            phoneRemoteConnected ? 'bg-emerald-400' : 'bg-white'
+          }`}
+          aria-hidden="true"
+        />
+        {motionState.controlsHidden ? 'SHOW ALL CONTROLS' : 'HIDE ALL CONTROLS'}
+      </button>
       {robotFeedbackMessage && (
-        <div className="fixed right-3 top-14 z-30 max-w-[26rem] rounded border border-slate-600/70 bg-[#101216]/95 px-3 py-2 shadow-xl">
+        <div className="fixed left-3 top-[10.5rem] z-30 max-w-[26rem] rounded-xl border border-slate-200 bg-white/95 px-3 py-2 text-slate-900 shadow-xl backdrop-blur">
           <VoiceFeedback
             apiBaseUrl={MOBIMIND_API_BASE_URL}
             robotId={MOBIMIND_ROBOT_ID}
@@ -1811,24 +2349,51 @@ export function RobotViewport() {
           />
         </div>
       )}
-      <div
-        role="status"
-        aria-live="polite"
-        data-testid="backend-sync-status"
-        data-status={backendSyncStatus.status}
-        data-control-mode={controlMode}
-        title={backendSyncStatus.detail}
-        className={`fixed right-3 top-3 z-30 rounded border px-2 py-1 font-mono text-[9px] tracking-wider shadow ${
-          backendSyncStatus.status === 'connected'
-            ? 'border-emerald-500/50 bg-[#101216]/90 text-emerald-300'
-            : backendSyncStatus.status === 'error'
-              ? 'border-amber-500/50 bg-[#101216]/90 text-amber-300'
-              : 'border-slate-400/40 bg-[#101216]/90 text-slate-300'
-        }`}
-      >
-        STATE SYNC: {backendSyncStatus.status.toUpperCase()} | CONTROL:{' '}
-        {controlMode}
-        {lastCommandStatus ? ` | CMD: ${lastCommandStatus}` : ''}
+      <div className="sr-only">
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="backend-sync-status"
+          data-status={backendSyncStatus.status}
+          data-control-mode={controlMode}
+          title={backendSyncStatus.detail}
+        >
+          STATE SYNC: {backendSyncStatus.status.toUpperCase()} | CONTROL:{' '}
+          {controlMode}
+          {lastCommandStatus ? ` | CMD: ${lastCommandStatus}` : ''}
+        </div>
+        <div data-testid="camera-debug-panel">
+          CAMERA: {cameraDebugStatus.selectedCameraId.toUpperCase()} |{' '}
+          {cameraDebugStatus.captureStatus.toUpperCase()} |{' '}
+          {cameraDebugStatus.transportStatus.toUpperCase()} | IDS:{' '}
+          {cameraDebugStatus.availableCameraIds.join(',') || 'loading'} | FRESH:{' '}
+          {cameraDebugStatus.frameFreshnessMs === null
+            ? '--'
+            : `${cameraDebugStatus.frameFreshnessMs}ms`}{' '}
+          | SIZE:{' '}
+          {cameraDebugStatus.width && cameraDebugStatus.height
+            ? `${cameraDebugStatus.width}x${cameraDebugStatus.height}`
+            : '--'}{' '}
+          | QUEUE: {cameraDebugStatus.queuedFrames}
+          {cameraDebugStatus.transportError
+            ? ` | UPLOAD ERROR: ${cameraDebugStatus.transportError}`
+            : ''}
+        </div>
+        <div data-testid="manipulation-debug-panel">
+          ARM: {manipulationStatus.stage} | HOLD:{' '}
+          {manipulationStatus.heldObjectId ?? '--'} | PLACED:{' '}
+          {manipulationStatus.placementVerified ? 'YES' : 'NO'}
+          {manipulationStatus.reason ? ` | ${manipulationStatus.reason}` : ''}
+        </div>
+        <div data-testid="energy-debug-panel">
+          ENERGY: {energyStatus.state} |{' '}
+          {energyStatus.lastValidBattery
+            ? `${energyStatus.lastValidBattery.percent.toFixed(1)}%`
+            : '--'}{' '}
+          | DOCK: {energyStatus.dockingVerified ? 'VERIFIED' : 'NO'}
+          {energyStatus.telemetryStale ? ' | TELEMETRY STALE' : ''}
+          {energyStatus.reason ? ` | ${energyStatus.reason}` : ''}
+        </div>
       </div>
       <RemoteController
         state={motionState}
@@ -1844,7 +2409,6 @@ export function RobotViewport() {
         onToggleRoomLights={handleToggleRoomLights}
         onToggleLidar={handleToggleLidar}
         onSelectCamera={handleSelectCamera}
-        onToggleHideControls={handleToggleHideControls}
         onAdjustBattery={handleAdjustBattery}
         onToggleBatteryMode={handleToggleBatteryMode}
         onToggleAutoCharge={handleToggleAutoCharge}

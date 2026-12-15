@@ -3,6 +3,9 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
 
 from mobimind.domain.languages import (
     SUPPORTED_LANGUAGE_CODES,
@@ -15,26 +18,32 @@ DEFAULT_STT_MAX_DURATION_MS = 60_000
 DEFAULT_SUPPORTED_LANGUAGES = SUPPORTED_LANGUAGE_CODES
 
 
+BACKEND_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+load_dotenv(BACKEND_ENV_FILE, override=False)
+
+
 @dataclass(frozen=True)
 class TextToSpeechSettings:
-    provider: str = "disabled"
+    provider: str = "pyttsx3"
     base_url: str = ""
     api_key: str = ""
-    model: str = "tts-1"
-    default_voice: str = "alloy"
+    model: str = "system-voice"
+    default_voice: str = ""
     voice_by_language: tuple[tuple[str, str], ...] = ()
     speaking_rate: float = 1.0
-    audio_format: str = "mp3"
+    audio_format: str = "wav"
     timeout_seconds: float = 20.0
     supported_languages: tuple[str, ...] = SUPPORTED_LANGUAGE_CODES
 
 
 @dataclass(frozen=True)
 class SpeechToTextSettings:
-    provider: str = "disabled"
+    provider: str = "faster_whisper"
     base_url: str = ""
     api_key: str = ""
-    model: str = "whisper-1"
+    model: str = "small"
+    device: str = "cpu"
+    compute_type: str = "int8"
     timeout_seconds: float = 30.0
     max_audio_bytes: int = DEFAULT_STT_MAX_AUDIO_BYTES
     min_duration_ms: int = DEFAULT_STT_MIN_DURATION_MS
@@ -156,12 +165,16 @@ def load_speech_settings(
     env: Mapping[str, str] | None = None,
 ) -> SpeechToTextSettings:
     source = os.environ if env is None else env
-    provider = source.get("MOBIMIND_STT_PROVIDER", "disabled").strip().lower()
+    provider = source.get("MOBIMIND_STT_PROVIDER", "faster_whisper").strip().lower()
     return SpeechToTextSettings(
         provider=provider or "disabled",
         base_url=source.get("MOBIMIND_STT_BASE_URL", "").strip(),
         api_key=source.get("MOBIMIND_STT_API_KEY", "").strip(),
-        model=source.get("MOBIMIND_STT_MODEL", "whisper-1").strip() or "whisper-1",
+        model=source.get("MOBIMIND_STT_MODEL", "small").strip() or "small",
+        device=source.get("MOBIMIND_STT_DEVICE", "cpu").strip() or "cpu",
+        compute_type=(
+            source.get("MOBIMIND_STT_COMPUTE_TYPE", "int8").strip() or "int8"
+        ),
         timeout_seconds=max(
             0.1,
             _env_float(source, "MOBIMIND_STT_TIMEOUT_SECONDS", 30.0),
@@ -201,22 +214,23 @@ def load_tts_settings(
             voice_by_language.append((code, voice))
 
     audio_format = (
-        source.get("MOBIMIND_TTS_AUDIO_FORMAT", "mp3").strip().lower()
-        or "mp3"
+        source.get("MOBIMIND_TTS_AUDIO_FORMAT", "wav").strip().lower()
+        or "wav"
     )
     supported_format_types = {"mp3", "wav", "opus", "aac", "flac"}
     if audio_format not in supported_format_types:
         audio_format = "mp3"
     return TextToSpeechSettings(
         provider=(
-            source.get("MOBIMIND_TTS_PROVIDER", "disabled").strip().lower()
-            or "disabled"
+            source.get("MOBIMIND_TTS_PROVIDER", "pyttsx3").strip().lower()
+            or "pyttsx3"
         ),
         base_url=source.get("MOBIMIND_TTS_BASE_URL", "").strip(),
         api_key=source.get("MOBIMIND_TTS_API_KEY", "").strip(),
-        model=source.get("MOBIMIND_TTS_MODEL", "tts-1").strip() or "tts-1",
+        model=source.get("MOBIMIND_TTS_MODEL", "system-voice").strip()
+        or "system-voice",
         default_voice=(
-            source.get("MOBIMIND_TTS_VOICE", "alloy").strip() or "alloy"
+            source.get("MOBIMIND_TTS_VOICE", "").strip()
         ),
         voice_by_language=tuple(voice_by_language),
         speaking_rate=max(

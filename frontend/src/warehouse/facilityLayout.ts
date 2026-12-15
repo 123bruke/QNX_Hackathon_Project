@@ -291,3 +291,23 @@ export function buildWarehouseObstacles(): ObstacleBox[] {
 
   return obstacles;
 }
+
+export function getTableSurfaceHeight(
+  x: number,
+  z: number,
+  obstacles: ObstacleBox[],
+): number {
+  let maxSurface = 0;
+  for (const obstacle of obstacles) {
+    if (
+      obstacle.kind === 'table' &&
+      x >= obstacle.minX &&
+      x <= obstacle.maxX &&
+      z >= obstacle.minZ &&
+      z <= obstacle.maxZ
+    ) {
+      maxSurface = Math.max(maxSurface, obstacle.height);
+    }
+  }
+  return maxSurface;
+}

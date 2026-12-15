@@ -6,7 +6,7 @@ import {
   getDynamicBoxObstacles,
   stepBoxesInteraction,
 } from './boxesAndBin';
-import { buildWarehouseObstacles } from './facilityLayout';
+import { buildWarehouseObstacles, TABLE_SPECS } from './facilityLayout';
 import { createInitialRobotPose } from './navigation';
 
 test('robot arm picks a movable box, carries it to drop zone, and releases it on the floor', () => {
@@ -62,6 +62,32 @@ test('robot arm picks a movable box, carries it to drop zone, and releases it on
     );
   }
   assert.equal(target.y, target.h * 0.5);
+});
+
+test('released box rests on the top of the tall packing table', () => {
+  const obstacles = buildWarehouseObstacles();
+  const table = TABLE_SPECS.find((item) => item.id === 'table-packing-main')!;
+  const target = createInitialWarehouseBoxes()[0];
+  const boxes = [target];
+  target.held = true;
+  target.x = table.x;
+  target.y = table.height + 0.5;
+  target.z = table.z;
+
+  for (let i = 0; i < 30; i++) {
+    stepBoxesInteraction(
+      boxes,
+      { x: table.x, y: target.y, z: table.z },
+      0.85,
+      false,
+      createInitialRobotPose(),
+      obstacles,
+      0.03,
+    );
+  }
+
+  assert.equal(target.held, false);
+  assert.equal(target.y, table.height + target.h * 0.5);
 });
 
 test('driving robot against a floor box pushes it forward and dynamic obstacles track new location', () => {

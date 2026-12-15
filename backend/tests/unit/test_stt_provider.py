@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import json
 import socket
+import sys
+from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
 import pytest
 
 from mobimind.adapters.speech import stt_provider as module
 from mobimind.adapters.speech.stt_provider import (
+    FasterWhisperSpeechToTextProvider,
     OpenAICompatibleSpeechToTextProvider,
     SttInvalidResponse,
     SttProviderError,
@@ -208,3 +212,58 @@ def test_factory_selects_disabled_and_openai_providers() -> None:
 
     with pytest.raises(ValueError):
         create_stt_provider(SpeechToTextSettings(provider="mystery"))
+
+
+def test_faster_whisper_transcribes_locally_and_removes_temporary_audio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeWhisperModel:
+        def __init__(self, model: str, *, device: str, compute_type: str) -> None:
+            captured["model"] = model
+            captured["device"] = device
+            captured["compute_type"] = compute_type
+
+        def transcribe(self, audio_path: str, *, vad_filter: bool):
+            captured["audio_path"] = audio_path
+            captured["audio"] = Path(audio_path).read_bytes()
+            captured["vad_filter"] = vad_filter
+            return (
+                iter(
+                    [
+                        SimpleNamespace(text=" Move box "),
+                        SimpleNamespace(text="to shelf."),
+                    ]
+                ),
+                SimpleNamespace(language="en"),
+            )
+
+    monkeypatch.setitem(
+        sys.modules,
+        "faster_whisper",
+        SimpleNamespace(WhisperModel=FakeWhisperModel),
+    )
+    provider = FasterWhisperSpeechToTextProvider()
+
+    result = provider.transcribe(
+        b"audio-bytes",
+        content_type="audio/webm",
+        filename="recording.webm",
+        timeout_seconds=5,
+    )
+
+    assert result.transcript == "Move box to shelf."
+    assert result.language == "en"
+    assert captured["model"] == "small"
+    assert captured["device"] == "cpu"
+    assert captured["compute_type"] == "int8"
+    assert captured["audio"] == b"audio-bytes"
+    assert captured["vad_filter"] is True
+    assert not Path(str(captured["audio_path"])).exists()
+
+
+def test_stt_factory_defaults_to_faster_whisper() -> None:
+    provider = create_stt_provider(SpeechToTextSettings())
+
+    assert isinstance(provider, FasterWhisperSpeechToTextProvider)

@@ -27,7 +27,6 @@ interface RemoteControllerProps {
   onToggleRoomLights: () => void;
   onToggleLidar: () => void;
   onSelectCamera: (cam: CameraFeedId) => void;
-  onToggleHideControls: () => void;
   onAdjustBattery: (delta: number) => void;
   onToggleBatteryMode: () => void;
   onToggleAutoCharge: () => void;
@@ -107,7 +106,6 @@ export function RemoteController({
   onToggleRoomLights,
   onToggleLidar,
   onSelectCamera,
-  onToggleHideControls,
   onAdjustBattery,
   onToggleBatteryMode,
   onToggleAutoCharge,
@@ -145,26 +143,6 @@ export function RemoteController({
       data-auto-charge={state.autoChargeActive ? 'true' : 'false'}
       className="fixed inset-x-0 bottom-2 z-20 select-none pointer-events-none flex flex-col items-center px-2"
     >
-      {/* Hardware Hide / Show Remote Drawer Latch Tab */}
-      <button
-        type="button"
-        aria-label={state.controlsHidden ? 'Show remote controller' : 'Hide remote controller'}
-        aria-expanded={!state.controlsHidden}
-        onClick={onToggleHideControls}
-        className="pointer-events-auto mb-1 h-4.5 px-2.5 rounded-t-[7px] rounded-b-[4px] bg-[#1a1d24] border border-[#303540] text-[#b4bcc8] hover:text-white hover:bg-[#242832] flex items-center gap-1 font-mono text-[8.5px] tracking-wider shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
-      >
-        <svg width="9" height="6" viewBox="0 0 10 7" fill="none" aria-hidden="true">
-          <path
-            d={state.controlsHidden ? 'M1.5 5.5L5 2l3.5 3.5' : 'M1.5 1.5L5 5l3.5-3.5'}
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        <span>{state.controlsHidden ? 'SHOW REMOTE' : 'HIDE'}</span>
-      </button>
-
       {/* Compact Molded Industrial Polymer Remote Housing */}
       {!state.controlsHidden && (
         <div

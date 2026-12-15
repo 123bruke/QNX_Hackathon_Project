@@ -66,8 +66,8 @@ export function VoiceFeedback({
       className="mt-1 flex flex-wrap items-center gap-2"
     >
       {text && (
-        <p dir="auto" className="max-w-[19rem] text-[10px] text-slate-200">
-          <span className="mr-1 font-mono text-slate-400">
+        <p dir="auto" className="max-w-[19rem] text-[10px] text-slate-700">
+          <span className="mr-1 font-mono text-slate-500">
             {languageLabels[message?.language ?? 'en']}:
           </span>
           {text}
@@ -77,7 +77,7 @@ export function VoiceFeedback({
         <button
           type="button"
           onClick={() => setMuted((value) => !value)}
-          className="rounded border border-slate-600 px-2 py-1 font-mono text-[9px] text-slate-200"
+          className="rounded-lg bg-black px-2 py-1 font-mono text-[9px] text-white"
         >
           {muted ? 'UNMUTE' : 'MUTE'}
         </button>
@@ -85,14 +85,14 @@ export function VoiceFeedback({
           type="button"
           onClick={() => controller.replay()}
           disabled={!message || muted}
-          className="rounded border border-slate-600 px-2 py-1 font-mono text-[9px] text-slate-200 disabled:opacity-40"
+          className="rounded-lg bg-black px-2 py-1 font-mono text-[9px] text-white disabled:opacity-40"
         >
           REPLAY
         </button>
         <button
           type="button"
           onClick={() => controller.stop()}
-          className="rounded border border-slate-600 px-2 py-1 font-mono text-[9px] text-slate-200"
+          className="rounded-lg bg-black px-2 py-1 font-mono text-[9px] text-white"
         >
           STOP
         </button>

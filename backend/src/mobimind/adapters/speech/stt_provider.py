@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 import socket
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
+from threading import Lock
 from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -63,6 +66,69 @@ class DisabledSpeechToTextProvider:
         raise SttUnavailable(
             "No speech-to-text provider is configured; set MOBIMIND_STT_PROVIDER"
         )
+
+
+class FasterWhisperSpeechToTextProvider:
+    name = "faster_whisper"
+
+    def __init__(
+        self,
+        model: str = "small",
+        device: str = "cpu",
+        compute_type: str = "int8",
+    ) -> None:
+        self.model = model
+        self.device = device
+        self.compute_type = compute_type
+        self._whisper_model: Any = None
+        self._lock = Lock()
+
+    def _load_model(self) -> Any:
+        if self._whisper_model is not None:
+            return self._whisper_model
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as error:
+            raise SttUnavailable(
+                "Install the local-ai extra to use faster-whisper"
+            ) from error
+        self._whisper_model = WhisperModel(
+            self.model,
+            device=self.device,
+            compute_type=self.compute_type,
+        )
+        return self._whisper_model
+
+    def transcribe(
+        self,
+        audio: bytes,
+        *,
+        content_type: str,
+        filename: str,
+        timeout_seconds: float,
+    ) -> SttResult:
+        del content_type, timeout_seconds
+        suffix = Path(filename).suffix or ".audio"
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as audio_file:
+            audio_file.write(audio)
+            audio_path = Path(audio_file.name)
+        try:
+            with self._lock:
+                model = self._load_model()
+                segments, info = model.transcribe(str(audio_path), vad_filter=True)
+                transcript = " ".join(
+                    segment.text.strip()
+                    for segment in segments
+                    if segment.text.strip()
+                )
+            if not transcript:
+                raise SttInvalidResponse("Speech recognition returned no transcript")
+            return SttResult(
+                transcript=transcript,
+                language=getattr(info, "language", None),
+            )
+        finally:
+            audio_path.unlink(missing_ok=True)
 
 
 def _build_multipart(
@@ -178,6 +244,12 @@ def create_stt_provider(settings: SpeechToTextSettings) -> SpeechToTextProvider:
     provider_name = settings.provider.strip().lower()
     if provider_name in {"", "disabled"}:
         return DisabledSpeechToTextProvider()
+    if provider_name in {"faster_whisper", "local", "whisper_local"}:
+        return FasterWhisperSpeechToTextProvider(
+            model=settings.model,
+            device=settings.device,
+            compute_type=settings.compute_type,
+        )
     if provider_name in {"openai", "openai_compatible", "whisper"}:
         return OpenAICompatibleSpeechToTextProvider(
             base_url=settings.base_url,

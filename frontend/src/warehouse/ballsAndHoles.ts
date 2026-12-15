@@ -1,5 +1,9 @@
 import { BALL_COLLECTION_BIN, getCollectionBinObstacle } from './boxesAndBin';
-import { ObstacleBox, WAREHOUSE_DIMS } from './facilityLayout';
+import {
+  getTableSurfaceHeight,
+  ObstacleBox,
+  WAREHOUSE_DIMS,
+} from './facilityLayout';
 import { RobotPose, resolveCircleObstacles } from './navigation';
 
 export type BallColorName = 'white' | 'green' | 'red' | 'yellow' | 'black';
@@ -300,7 +304,12 @@ export function stepBallsInteraction(
     }
 
     const binRestY = BALL_COLLECTION_BIN.floorThickness + BALL_RADIUS;
-    const restY = insideBin ? binRestY : targetHole ? 0.018 : BALL_RADIUS;
+    const tableRestY = getTableSurfaceHeight(ball.x, ball.z, obstacles) + BALL_RADIUS;
+    const restY = insideBin
+      ? binRestY
+      : targetHole
+        ? 0.018
+        : Math.max(BALL_RADIUS, tableRestY);
 
     if (ball.y > restY + 0.002 || Math.abs(ball.vy) > 0.005) {
       ball.vy -= 9.8 * dt;

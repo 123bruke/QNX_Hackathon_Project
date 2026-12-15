@@ -260,12 +260,12 @@ export function VoiceInput({ apiBaseUrl, onTranscript }: VoiceInputProps) {
   const isRecordingPhase = status === 'requesting' || status === 'recording';
 
   return (
-    <div className="space-y-2 rounded border border-slate-700 bg-black/20 p-2">
+    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="font-mono text-[10px] tracking-wider text-slate-300">
-          VOICE TASK
+        <span className="text-[10px] font-medium text-slate-700">
+          Talk to MobiMind
         </span>
-        <span className="font-mono text-[10px] text-slate-400">
+        <span className="font-mono text-[10px] text-slate-500">
           {STATUS_LABELS[status]}
           {status === 'recording' && ` ${(elapsedMs / 1000).toFixed(1)}s`}
         </span>
@@ -278,14 +278,14 @@ export function VoiceInput({ apiBaseUrl, onTranscript }: VoiceInputProps) {
               type="button"
               onClick={() => void finishRecording()}
               disabled={status === 'requesting'}
-              className="rounded border border-rose-500/60 px-3 py-1 font-mono text-[10px] text-rose-200 disabled:opacity-50"
+              className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-[10px] text-rose-700 disabled:opacity-50"
             >
               STOP
             </button>
             <button
               type="button"
               onClick={cancelRecording}
-              className="rounded border border-slate-500/60 px-3 py-1 font-mono text-[10px] text-slate-200"
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[10px] text-slate-700"
             >
               CANCEL
             </button>
@@ -301,7 +301,7 @@ export function VoiceInput({ apiBaseUrl, onTranscript }: VoiceInputProps) {
                 ? 'Record a task instruction'
                 : 'Voice input is not supported by this browser'
             }
-            className="rounded border border-cyan-500/60 bg-cyan-950/40 px-3 py-1 font-mono text-[10px] text-cyan-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-lg bg-black px-3 py-1.5 text-[10px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
           >
             RECORD
           </button>
@@ -311,7 +311,7 @@ export function VoiceInput({ apiBaseUrl, onTranscript }: VoiceInputProps) {
             type="button"
             onClick={useTranscript}
             disabled={!transcript.trim()}
-            className="rounded border border-emerald-500/60 px-3 py-1 font-mono text-[10px] text-emerald-200 disabled:opacity-50"
+            className="rounded-lg bg-black px-3 py-1.5 text-[10px] font-medium text-white disabled:opacity-50"
           >
             USE TRANSCRIPT
           </button>
@@ -319,20 +319,20 @@ export function VoiceInput({ apiBaseUrl, onTranscript }: VoiceInputProps) {
       </div>
 
       {!supported && (
-        <p role="status" className="text-[10px] text-slate-400">
+        <p role="status" className="text-[10px] text-slate-500">
           Voice input is unavailable in this browser. Typed tasks still work.
         </p>
       )}
 
       {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-[10px] text-rose-300">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-[10px] text-rose-700">
           <span className="flex-1">{error}</span>
           {errorRetryable && (
             <button
               type="button"
               onClick={retryTranscription}
               disabled={pendingAudio === null}
-              className="rounded border border-amber-500/60 px-2 py-0.5 font-mono text-[10px] text-amber-200 disabled:opacity-50"
+              className="rounded-lg bg-black px-2 py-1 text-[10px] font-medium text-white disabled:opacity-50"
             >
               RETRY
             </button>
@@ -348,30 +348,30 @@ export function VoiceInput({ apiBaseUrl, onTranscript }: VoiceInputProps) {
             value={transcript}
             onChange={(event) => setTranscript(event.target.value)}
             rows={3}
-            className="w-full resize-y rounded border border-slate-600 bg-[#191c22] p-2 text-sm text-white outline-none focus:border-cyan-400"
+            className="w-full resize-y rounded-lg border border-slate-200 bg-white p-2 text-sm text-slate-900 outline-none focus:border-slate-400"
           />
-          <p className="break-words text-[10px] text-slate-400">
+          <p className="break-words text-[10px] text-slate-500">
             {formatMetadata(metadata)}
           </p>
           {metadata.normalization && (
-            <div className="space-y-1 rounded border border-slate-700 bg-black/30 p-2 text-[10px]">
-              <p dir="auto" className="break-words text-slate-200">
+            <div className="space-y-1 rounded-lg border border-slate-200 bg-white p-2 text-[10px]">
+              <p dir="auto" className="break-words text-slate-800">
                 ENGLISH · {metadata.normalization.canonicalEnglish ?? '(none)'}
               </p>
-              <p className="break-words text-slate-400">
+              <p className="break-words text-slate-500">
                 {metadata.normalization.detectedLanguage ?? 'language unknown'} ·{' '}
                 {metadata.normalization.translationProvider ?? 'no provider'} ·{' '}
                 {metadata.normalization.reviewStatus.replaceAll('_', ' ')}
               </p>
               {metadata.normalization.requiresConfirmation && (
-                <p className="text-amber-300">
+                <p className="text-amber-800">
                   Confirm the English normalization in the task panel before it is
                   interpreted.
                 </p>
               )}
             </div>
           )}
-          <p className="text-[10px] text-slate-400">
+          <p className="text-[10px] text-slate-500">
             Review or edit the transcript, then use it in the task form. Nothing is
             sent to the task interpreter until you submit the form.
           </p>

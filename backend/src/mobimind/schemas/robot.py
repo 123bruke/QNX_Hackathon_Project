@@ -161,9 +161,21 @@ class StaticObstacleState(ContractModel):
         return self
 
 
+class TrackedWorldObject(ContractModel):
+    track_id: str
+    object_class: str
+    camera_id: str
+    lifecycle: Literal["OBSERVED", "TRACKED", "STALE", "LOST", "PICKED", "PLACED"]
+    confidence: float = Field(ge=0, le=1)
+    estimate: Position3D | None = None
+    localization_source: Literal["camera_estimate", "raycast", "sim_ground_truth"] | None = None
+    localization_quality: float | None = Field(default=None, ge=0, le=1)
+
+
 class WorldState(ContractModel):
     objects: list[WorldObject]
     obstacles: list[StaticObstacleState]
+    tracked_objects: list[TrackedWorldObject] = Field(default_factory=list)
 
 
 class RobotState(ContractModel):

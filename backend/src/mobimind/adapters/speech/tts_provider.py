@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import json
+import re
 import socket
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
+from threading import Lock
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -72,6 +76,109 @@ class DisabledTextToSpeechProvider:
     ) -> TtsResult:
         raise TtsUnavailable(
             "No text-to-speech provider is configured; set MOBIMIND_TTS_PROVIDER"
+        )
+
+
+class SystemVoiceTextToSpeechProvider:
+    name = "pyttsx3"
+    model = "system-voice"
+
+    def __init__(self, settings: TextToSpeechSettings) -> None:
+        self.settings = settings
+        self._lock = Lock()
+
+    @staticmethod
+    def _language_code(voice: object) -> str | None:
+        language_values = getattr(voice, "languages", ())
+        for value in language_values:
+            raw_value = (
+                value.decode("utf-8", errors="ignore")
+                if isinstance(value, bytes)
+                else str(value)
+            )
+            match = re.search(r"([a-z]{2,3})(?:[-_][a-z]{2,4})?", raw_value, re.I)
+            if match:
+                return normalize_language_code(match.group(1))
+        return None
+
+    def synthesize(
+        self,
+        text: str,
+        *,
+        language: str,
+        voice: str,
+        speaking_rate: float,
+        audio_format: str,
+        timeout_seconds: float,
+    ) -> TtsResult:
+        del timeout_seconds
+        language = normalize_language_code(language) or ""
+        if language not in SUPPORTED_LANGUAGE_CODES:
+            raise TtsUnsupportedLanguage(
+                f"Unsupported text-to-speech language: {language or 'unknown'}"
+            )
+        if audio_format != "wav":
+            raise TtsInvalidResponse("The local system voice provider supports WAV only")
+        try:
+            import pyttsx3
+        except ImportError as error:
+            raise TtsUnavailable(
+                "Install the local-ai extra to use local system voices"
+            ) from error
+
+        with self._lock:
+            engine = pyttsx3.init()
+            voices = engine.getProperty("voices")
+            requested_voice = voice.strip().casefold()
+            selected = next(
+                (
+                    item
+                    for item in voices
+                    if requested_voice
+                    and requested_voice
+                    in {
+                        str(getattr(item, "id", "")).casefold(),
+                        str(getattr(item, "name", "")).casefold(),
+                    }
+                    and self._language_code(item) == language
+                ),
+                None,
+            )
+            if selected is None:
+                selected = next(
+                    (
+                        item
+                        for item in voices
+                        if self._language_code(item) == language
+                    ),
+                    None,
+                )
+            if selected is None:
+                raise TtsUnsupportedLanguage(
+                    f"No installed system voice supports language: {language}"
+                )
+
+            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as output:
+                audio_path = Path(output.name)
+            try:
+                engine.setProperty("voice", selected.id)
+                rate = max(50, round(200 * max(0.25, min(4.0, speaking_rate))))
+                engine.setProperty("rate", rate)
+                engine.save_to_file(text, str(audio_path))
+                engine.runAndWait()
+                audio = audio_path.read_bytes()
+            finally:
+                audio_path.unlink(missing_ok=True)
+                engine.stop()
+
+        if not audio:
+            raise TtsInvalidResponse("The local system voice produced no audio")
+        return TtsResult(
+            audio=audio,
+            content_type="audio/wav",
+            language=language,
+            voice=str(getattr(selected, "name", selected.id)),
+            audio_format="wav",
         )
 
 
@@ -177,6 +284,8 @@ def create_tts_provider(settings: TextToSpeechSettings) -> TextToSpeechProvider:
     provider_name = settings.provider.strip().lower()
     if provider_name in {"", "disabled"}:
         return DisabledTextToSpeechProvider()
+    if provider_name in {"pyttsx3", "system", "local"}:
+        return SystemVoiceTextToSpeechProvider(settings)
     if provider_name in {"openai", "openai_compatible"}:
         return OpenAICompatibleTextToSpeechProvider(settings)
     raise ValueError(f"Unsupported MOBIMIND_TTS_PROVIDER: {settings.provider}")

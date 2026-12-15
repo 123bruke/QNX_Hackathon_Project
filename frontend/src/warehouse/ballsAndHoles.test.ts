@@ -8,7 +8,7 @@ import {
   stepBallsInteraction,
 } from './ballsAndHoles';
 import { BALL_COLLECTION_BIN } from './boxesAndBin';
-import { buildWarehouseObstacles } from './facilityLayout';
+import { buildWarehouseObstacles, TABLE_SPECS } from './facilityLayout';
 import { createInitialRobotPose } from './navigation';
 
 test('generates 10 colored balls across white, green, red, yellow, black with 4 inside collection box', () => {
@@ -114,4 +114,31 @@ test('gripper picks a ball from collection box, carries it, and drops it into a 
   }
   assert.equal(target.inHoleId, hole.id);
   assert.ok(target.y < BALL_RADIUS);
+});
+
+test('released ball rests on the top of the tall packing table', () => {
+  const obstacles = buildWarehouseObstacles();
+  const table = TABLE_SPECS.find((item) => item.id === 'table-packing-main')!;
+  const target = generateRandomFloorBalls(obstacles)[0];
+  target.held = true;
+  target.inCollectionBox = false;
+  target.x = table.x;
+  target.y = table.height + 0.5;
+  target.z = table.z;
+
+  for (let i = 0; i < 30; i++) {
+    stepBallsInteraction(
+      [target],
+      { x: table.x, y: target.y, z: table.z },
+      0.85,
+      false,
+      createInitialRobotPose(),
+      obstacles,
+      FLOOR_HOLES,
+      0.03,
+    );
+  }
+
+  assert.equal(target.held, false);
+  assert.equal(target.y, table.height + BALL_RADIUS);
 });

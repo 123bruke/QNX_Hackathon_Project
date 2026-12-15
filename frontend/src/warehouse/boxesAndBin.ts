@@ -1,4 +1,9 @@
-import { ObstacleBox, TABLE_SPECS, WAREHOUSE_DIMS } from './facilityLayout';
+import {
+  getTableSurfaceHeight,
+  ObstacleBox,
+  TABLE_SPECS,
+  WAREHOUSE_DIMS,
+} from './facilityLayout';
 import { RobotPose, resolveCircleObstacles } from './navigation';
 
 export interface BallCollectionBinSpec {
@@ -172,18 +177,6 @@ export function getDynamicBoxObstacles(boxes: MovableBoxState[]): ObstacleBox[] 
   return result;
 }
 
-function getSupportSurfaceHeight(x: number, z: number, obstacles: ObstacleBox[]): number {
-  let maxSurface = 0;
-  for (const ob of obstacles) {
-    if (ob.kind === 'table' && x >= ob.minX && x <= ob.maxX && z >= ob.minZ && z <= ob.maxZ) {
-      if (ob.height <= 0.72) {
-        maxSurface = Math.max(maxSurface, ob.height);
-      }
-    }
-  }
-  return maxSurface;
-}
-
 export function stepBoxesInteraction(
   boxes: MovableBoxState[],
   pinchPos: { x: number; y: number; z: number },
@@ -253,7 +246,7 @@ export function stepBoxesInteraction(
   for (const box of boxes) {
     if (box.held) continue;
 
-    const supportY = getSupportSurfaceHeight(box.x, box.z, staticObstacles);
+    const supportY = getTableSurfaceHeight(box.x, box.z, staticObstacles);
     const restY = supportY + box.h * 0.5;
 
     if (box.y > restY + 0.002 || Math.abs(box.vy) > 0.005) {

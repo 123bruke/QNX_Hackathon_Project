@@ -98,6 +98,18 @@ export interface StaticObstacleState {
 export interface WorldState {
   objects: WorldObject[];
   obstacles: StaticObstacleState[];
+  trackedObjects?: TrackedWorldObject[];
+}
+
+export interface TrackedWorldObject {
+  trackId: string;
+  objectClass: string;
+  cameraId: string;
+  lifecycle: 'OBSERVED' | 'TRACKED' | 'STALE' | 'LOST' | 'PICKED' | 'PLACED';
+  confidence: number;
+  estimate: Position3D | null;
+  localizationSource: 'camera_estimate' | 'raycast' | 'sim_ground_truth' | null;
+  localizationQuality: number | null;
 }
 
 export interface RobotState {
@@ -235,6 +247,7 @@ export function serializeRobotState(input: RobotStateSerializationInput): RobotS
         heightM: obstacle.height,
         kind: obstacle.kind,
       })),
+      trackedObjects: [],
     },
   };
 }

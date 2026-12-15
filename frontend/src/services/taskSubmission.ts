@@ -65,6 +65,47 @@ export class TaskSubmissionClient {
     return this.post(`/tasks/${encodeURIComponent(taskId)}/cancel`);
   }
 
+  execute(taskId: string): Promise<Record<string, unknown>> {
+    return this.postRaw(`/tasks/${encodeURIComponent(taskId)}/execute`, {});
+  }
+
+  tick(taskId: string): Promise<Record<string, unknown>> {
+    return this.postRaw(`/tasks/${encodeURIComponent(taskId)}/tick`, {});
+  }
+
+  pause(taskId: string): Promise<Record<string, unknown>> {
+    return this.postRaw(`/tasks/${encodeURIComponent(taskId)}/pause`, {});
+  }
+
+  workflow(taskId: string): Promise<Record<string, unknown>> {
+    return this.getRaw(`/tasks/${encodeURIComponent(taskId)}/workflow`);
+  }
+
+  private async postRaw(path: string, body?: object): Promise<Record<string, unknown>> {
+    const response = await this.fetchImpl(
+      `${this.apiBaseUrl}/api/v1/robots/${encodeURIComponent(this.robotId)}${path}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      },
+    );
+    if (!response.ok) {
+      throw new Error(`Workflow service returned HTTP ${response.status}`);
+    }
+    return response.json() as Promise<Record<string, unknown>>;
+  }
+
+  private async getRaw(path: string): Promise<Record<string, unknown>> {
+    const response = await this.fetchImpl(
+      `${this.apiBaseUrl}/api/v1/robots/${encodeURIComponent(this.robotId)}${path}`,
+    );
+    if (!response.ok) {
+      throw new Error(`Workflow service returned HTTP ${response.status}`);
+    }
+    return response.json() as Promise<Record<string, unknown>>;
+  }
+
   private async post(path: string, body?: object): Promise<TaskRecord> {
     const response = await this.fetchImpl(
       `${this.apiBaseUrl}/api/v1/robots/${encodeURIComponent(this.robotId)}${path}`,
