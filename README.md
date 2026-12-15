@@ -1,4 +1,4 @@
-<img width="1222" height="437" alt="Screenshot 2026-12-14 165706" src="https://github.com/user-attachments/assets/db5743f7-f28d-4fe1-b3c9-8f3aa53feba1" />
+
 # MobiRDT
 
 MobiRDT is a browser-based 3D simulation of a mobile manipulator operating in a warehouse.
