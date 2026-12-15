@@ -6,6 +6,43 @@ backend/.env
 venv/
 env/
 backend/.venv/
+backend/runs/warehouse_yolo_*/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyc
+
+# Build and test files
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Node dependencies and builds
+node_modules/
+frontend/node_modules/
+dist/
+build/
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Python virtual environments
+.venv/
+venv/
+env/
+backend/.venv/
 
 # Python cache
 __pycache__/

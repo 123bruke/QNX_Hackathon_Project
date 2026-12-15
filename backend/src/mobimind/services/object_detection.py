@@ -96,6 +96,8 @@ class YoloObjectDetectionProvider:
                 providers=providers,
             )
             self._class_names = self._read_class_names(model)
+            if self._class_names != COCO_CLASS_NAMES:
+                self.model_version = "custom"
             self._model = model
 
     @staticmethod

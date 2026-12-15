@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import io
 import os
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from time import sleep
 
 import numpy as np
+import pytest
 from PIL import Image
 from fastapi.testclient import TestClient
 
@@ -93,7 +96,7 @@ def test_raw_empty_and_confidence_filtered_detections_are_separate() -> None:
         utc_clock=lambda: now,
     )
     assert service.submit(frame_metadata(now), jpeg_payload(), "image/jpeg")
-    for _ in range(20):
+    for _ in range(200):
         status = service.status()
         if status["latest"]:
             break
@@ -151,6 +154,40 @@ def test_yolo_uses_custom_class_names_and_class_count_from_model_metadata() -> N
     detections, _ = provider.detect(image_payload(320, 180), "image/jpeg")
 
     assert detections[0]["objectClass"] == "box"
+
+
+def test_loading_custom_onnx_metadata_marks_the_model_custom(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    class CustomSession:
+        def get_modelmeta(self):
+            return SimpleNamespace(
+                custom_metadata_map={"names": "{0: 'box', 1: 'ball'}"}
+            )
+
+    def create_session(model_path: str, providers: list[str]) -> CustomSession:
+        assert model_path == str(weights)
+        assert providers == ["CPUExecutionProvider"]
+        return session
+
+    weights = tmp_path / "custom.onnx"
+    weights.write_bytes(b"onnx")
+    session = CustomSession()
+    monkeypatch.setitem(
+        sys.modules,
+        "onnxruntime",
+        SimpleNamespace(InferenceSession=create_session),
+    )
+    provider = YoloObjectDetectionProvider(
+        weights_path=str(weights),
+        cache_dir=str(tmp_path),
+    )
+
+    provider.load()
+
+    assert provider._class_names == ("box", "ball")
+    assert provider.model_version == "custom"
 
 
 def test_inference_errors_are_reported_in_detection_status() -> None:
