@@ -1,3 +1,4 @@
+<img width="770" height="206" alt="Screenshot 2026-12-15 133228" src="https://github.com/user-attachments/assets/42d2d828-5534-4b93-af13-c7a5abbff6c6" />
 <img width="227" height="130" alt="Screenshot 2026-12-15 133314" src="https://github.com/user-attachments/assets/9b95ba86-2b5f-4223-b2ce-dcb86bb94acf" />
 
 <img width="227" height="130" alt="Screenshot 2026-12-15 133314" src="https://github.com/user-attachments/assets/30979655-3e49-4580-a954-510f5ac74398" />
