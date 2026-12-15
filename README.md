@@ -7,13 +7,14 @@ MobiRDT is a browser-based 3D simulation of a mobile manipulator operating in a 
 ## Features
 
 - Interactive four-wheel robot and articulated manipulator
-- Warehouse envir<img width="1917" height="822" alt="Screenshot 2026-11-15 190517" src="https://github.com/user-attachments/assets/d87fcdd2-c227-4e57-a994-bb0af2382b33" />
+- Warehouse envir
 onment with movable boxes, collection zones, and floor targets
 - Collision-aware robot and arm movement
 - Simulated cameras, LiDAR, battery status, and automatic charging
 - Keyboard and on-screen remote controls
 
-## Run the frontend
+## Run the frontend<img width="1897" height="897" alt="Screenshot 2026-12-15 124157" src="https://github.com/user-attachments/assets/faa5eff5-88a7-4215-8a2f-3ddfce2d35cb" />
+
 
 Prerequisites: Node.js and npm.
 
